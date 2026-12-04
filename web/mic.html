@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070a1c">
+<title>CR Voice Phone Mic</title>
+<meta name="description" content="Phone microphone for the CR Voice web demo: speak a card and a spot, the laptop arena plays it.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Cpath fill=%22%238c5cff%22 d=%22M13 2 4 14h6l-1 8 9-12h-6z%22/%3E%3C/svg%3E">
+<style>
+  :root{--bg:#070a1c;--panel:rgba(16,19,52,.88);--line:rgba(120,140,255,.35);--text:#e6ebff;--dim:#9aa6d8;
+    --cyan:#3fe3ff;--violet:#8c5cff;--green:#22e6a0;--red:#ff5470;--gold:#ffd23f}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font:15px/1.4 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+  body{background:radial-gradient(120% 60% at 50% 0%,#1c1550 0%,transparent 60%),radial-gradient(90% 50% at 50% 100%,#0b2a46 0%,transparent 70%),var(--bg);
+    padding:max(14px,env(safe-area-inset-top)) 16px max(18px,env(safe-area-inset-bottom));overflow-x:hidden}
+  /* glowing screen border, like the Android app */
+  #glow{position:fixed;inset:0;pointer-events:none;z-index:50;border-radius:22px;transition:box-shadow .25s,opacity .25s;opacity:0}
+  body.listen #glow{opacity:1;box-shadow:inset 0 0 0 3px var(--cyan),inset 0 0 38px rgba(63,227,255,.55);animation:pulse 1.2s ease-in-out infinite}
+  body.done #glow{opacity:1;box-shadow:inset 0 0 0 4px var(--green),inset 0 0 60px rgba(34,230,160,.7)}
+  body.err #glow{opacity:1;box-shadow:inset 0 0 0 3px var(--red),inset 0 0 40px rgba(255,84,112,.55)}
+  body.wait #glow{opacity:1;box-shadow:inset 0 0 0 3px var(--violet),inset 0 0 40px rgba(140,92,255,.5)}
+  @keyframes pulse{50%{box-shadow:inset 0 0 0 3px var(--cyan),inset 0 0 64px rgba(63,227,255,.8)}}
+  header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  header b{font-size:17px;letter-spacing:.02em}
+  header b span{color:var(--violet);text-shadow:0 0 12px var(--violet)}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel);font-size:12.5px;color:var(--dim);white-space:nowrap}
+  .pill i{width:8px;height:8px;border-radius:50%;background:#ffb347;box-shadow:0 0 8px #ffb347}
+  .pill.on i{background:var(--green);box-shadow:0 0 8px var(--green)}
+  .pill.bad i{background:var(--red);box-shadow:0 0 8px var(--red)}
+  .card{margin-top:14px;padding:14px;border-radius:18px;background:var(--panel);border:1px solid var(--line)}
+  .room{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--dim)}
+  .room code{font:700 17px Consolas,monospace;letter-spacing:.14em;color:#fff}
+  #join{display:none}
+  #join input{width:100%;margin:8px 0;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0b0e2a;color:#fff;
+    font:700 22px Consolas,monospace;letter-spacing:.2em;text-align:center;text-transform:uppercase}
+  button{font:inherit;color:inherit;cursor:pointer}
+  .btn{width:100%;padding:12px;border-radius:12px;border:1px solid var(--violet);background:linear-gradient(180deg,#5a3cff,#3a22b8);color:#fff;font-weight:600}
+  #micwrap{display:flex;flex-direction:column;align-items:center;margin:22px 0 6px}
+  #mic{width:148px;height:148px;border-radius:50%;border:0;position:relative;
+    background:radial-gradient(circle at 50% 38%,#7b5cff 0%,#3b1fb5 55%,#1b0f5e 100%);
+    box-shadow:0 0 0 2px rgba(160,140,255,.6),0 0 40px rgba(124,92,255,.55),inset 0 -10px 30px rgba(0,0,0,.35);transition:transform .15s}
+  #mic:active{transform:scale(.96)}
+  #mic svg{width:58px;height:58px;fill:#fff;filter:drop-shadow(0 0 8px rgba(255,255,255,.6))}
+  body.listen #mic{background:radial-gradient(circle at 50% 38%,#5ff3ff 0%,#1c8fd6 55%,#0c3a7a 100%);box-shadow:0 0 0 3px rgba(63,227,255,.8),0 0 60px rgba(63,227,255,.8)}
+  #mic::after{content:"";position:absolute;inset:-14px;border-radius:50%;border:2px solid rgba(63,227,255,.0)}
+  body.listen #mic::after{animation:ring 1.2s ease-out infinite}
+  @keyframes ring{0%{inset:-4px;border-color:rgba(63,227,255,.8)}100%{inset:-34px;border-color:rgba(63,227,255,0)}}
+  #hint{margin-top:14px;font-size:14px;color:var(--dim);text-align:center;min-height:2.8em}
+  #heard{font-size:21px;font-weight:600;text-align:center;min-height:1.5em;margin-top:4px}
+  #heard.final{color:#fff}
+  #heard.partial{color:var(--cyan)}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;font-size:13px;color:var(--dim)}
+  .sw{position:relative;width:44px;height:24px;border-radius:12px;background:#2a2f5e;border:0;flex:none}
+  .sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#9aa6d8;transition:left .15s}
+  .sw.on{background:#1b8f6a}.sw.on::after{left:23px;background:#fff}
+  h3{margin:0 0 8px;font-size:11.5px;letter-spacing:.14em;color:var(--dim);font-weight:600}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{padding:9px 12px;border-radius:12px;border:1px solid var(--line);background:#0e1238;font-size:14px}
+  .chip.sel{border-color:var(--cyan);box-shadow:0 0 12px rgba(63,227,255,.5);color:#fff}
+  .chip.spell{border-color:rgba(255,154,60,.6)}
+  .chip small{color:#e35bff;font-weight:700;margin-left:4px}
+  #places{margin-top:10px}
+  #places .chip{font-size:13px;padding:8px 10px}
+  form.say{display:flex;gap:8px}
+  form.say input{flex:1;min-width:0;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:#0b0e2a;color:#fff;font:inherit}
+  form.say button{padding:0 16px;border-radius:12px;border:1px solid var(--violet);background:#3a22b8;color:#fff;font-weight:600}
+  #feed{list-style:none;margin:0;padding:0}
+  #feed li{padding:9px 0;border-top:1px solid rgba(120,140,255,.15);font-size:13.5px}
+  #feed li:first-child{border-top:0}
+  #feed .q{color:#fff}
+  #feed .a{color:var(--dim);font-size:12.5px;margin-top:2px}
+  #feed .ok{color:var(--green)}#feed .no{color:var(--red)}#feed .pend{color:var(--violet)}
+  .warn{display:none;margin-top:12px;padding:10px 12px;border-radius:12px;border:1px solid rgba(255,179,71,.5);background:rgba(60,40,10,.5);font-size:13px;color:#ffd9a0}
+  footer{margin-top:18px;text-align:center;font-size:11.5px;color:#6f7ab0}
+  footer a{color:#8f9cd8}
+</style>
+</head>
+<body>
+<div id="glow"></div>
+<header>
+  <b><span>⚡</span> CR Voice · phone mic</b>
+  <span class="pill" id="net"><i></i><span>connecting…</span></span>
+</header>
+
+<div class="card" id="join">
+  <h3>ENTER THE ROOM CODE</h3>
+  <div style="font-size:13.5px;color:var(--dim)">It is shown under the QR code on the laptop.</div>
+  <form id="joinf"><input id="code" maxlength="8" autocomplete="off" autocapitalize="characters" placeholder="K7Q2ZP"><button class="btn">Connect</button></form>
+</div>
+
+<div id="main">
+  <div class="card">
+    <div class="room"><span>room <code id="roomc">—</code></span><span id="lap">laptop: waiting…</span></div>
+    <div id="micwrap">
+      <button id="mic" aria-label="Tap and speak a command"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/></svg></button>
+      <div id="heard"></div>
+      <div id="hint">Tap the mic and say a card + a place<br>“fireball enemy centre” · “giant right bridge”</div>
+    </div>
+    <div class="row"><span>Hands-free (keep listening)</span><button class="sw" id="hf" aria-label="Hands-free"></button></div>
+    <div class="warn" id="nosr"></div>
+  </div>
+
+  <div class="card">
+    <h3>OR TAP: CARD, THEN PLACE</h3>
+    <div class="chips" id="hand"><span style="color:var(--dim);font-size:13px">your hand appears when the laptop answers…</span></div>
+    <div class="chips" id="places"></div>
+  </div>
+
+  <div class="card">
+    <h3>OR TYPE</h3>
+    <form class="say" id="typef"><input id="typed" placeholder="arrows on their left tower" autocomplete="off"><button>Send</button></form>
+  </div>
+
+  <div class="card">
+    <h3>WHAT HAPPENED</h3>
+    <ul id="feed"><li style="color:var(--dim)">Nothing yet.</li></ul>
+  </div>
+</div>
+<footer>Speech is recognised by your phone's browser · only the text goes to the laptop<br>
+  Simulated arena · not affiliated with Supercell · <a href="./">home</a></footer>
+
+<script src="cards.js"></script>
+<script src="parser.js"></script>
+<script src="relay.js"></script>
+<script>
+"use strict";
+(function () {
+  const $ = id => document.getElementById(id);
+  const P = window.CRParser;
+  const Q = new URLSearchParams(location.search);
+  const room = CRRelay.clean(Q.get("room"));
+  const me = "phone-" + CRRelay.uid();
+  const PLACES = [["left bridge", "Left bridge"], ["right bridge", "Right bridge"], ["behind the king", "Behind king"], ["in the middle", "Middle"],
+    ["enemy centre tower", "Enemy king"], ["enemy left tower", "Enemy left"], ["enemy right tower", "Enemy right"]];
+  let deck = null, hand = [], selCard = null, laptopSeen = false, joinTimer = null, handsFree = false, listening = false, rec = null;
+  const pendingCmds = new Map();
+
+  if (!room) {
+    $("join").style.display = "block"; $("main").style.display = "none"; $("net").style.display = "none";
+    $("joinf").onsubmit = e => { e.preventDefault(); const c = CRRelay.clean($("code").value); if (c.length >= 4) location.search = "?room=" + c; };
+    $("code").focus();
+    return;
+  }
+  $("roomc").textContent = room;
+
+  /* ---------- glow states ---------- */
+  let glowT = null;
+  function glow(kind, ms) {
+    document.body.classList.remove("listen", "done", "err", "wait");
+    if (kind) document.body.classList.add(kind);
+    clearTimeout(glowT);
+    if (ms) glowT = setTimeout(() => glow(listening ? "listen" : null), ms);
+  }
+  const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) { } };
+
+  /* ---------- relay ---------- */
+  function netPill(s) {
+    const n = $("net"); n.classList.toggle("on", s === "online"); n.classList.toggle("bad", s === "offline");
+    n.lastChild.textContent = s === "online" ? "online" : s;
+  }
+  function lapText() { $("lap").textContent = laptopSeen ? "laptop ✓ connected" : "laptop: waiting…"; $("lap").style.color = laptopSeen ? "var(--green)" : ""; }
+  const relay = CRRelay.connect(room, me, m => {
+    if (!/^laptop-/.test(m.from || "")) return;
+    if (!laptopSeen) { laptopSeen = true; lapText(); buzz(30); }
+    clearInterval(joinTimer);
+    if (m.deck) deck = m.deck;
+    if (m.hand) setHand(m.hand);
+    if (m.t === "res") onResult(m);
+  }, netPill);
+  // say hello until the laptop answers (it may still be loading); then a light keep-alive
+  let tries = 0;
+  const join = () => { relay.send({ t: "join" }); if (++tries > 12) clearInterval(joinTimer); };
+  setTimeout(join, 400);
+  joinTimer = setInterval(join, 4000);
+  setInterval(() => { if (laptopSeen) relay.send({ t: "ping" }); }, 120000);
+  lapText();
+
+  /* ---------- hand + place chips ---------- */
+  const title = s => s.replace(/\b\w/g, c => c.toUpperCase());
+  function setHand(h) {
+    hand = h.slice();
+    if (selCard && !hand.includes(selCard)) selCard = null;
+    $("hand").innerHTML = "";
+    for (const c of hand) {
+      const b = document.createElement("button");
+      b.className = "chip" + (P.ctype(c) === "S" ? " spell" : "") + (c === selCard ? " sel" : "");
+      b.innerHTML = `${title(c)}<small>${P.cost(c)}</small>`;
+      b.onclick = () => { selCard = selCard === c ? null : c; setHand(hand); };
+      $("hand").appendChild(b);
+    }
+  }
+  for (const [say, label] of PLACES) {
+    const b = document.createElement("button"); b.className = "chip"; b.textContent = label;
+    b.onclick = () => {
+      if (!selCard) { hint("Tap a card first, then a place."); glow("err", 700); return; }
+      const c = selCard; selCard = null; setHand(hand);
+      sendCmd(`${c} ${say}`);
+    };
+    $("places").appendChild(b);
+  }
+
+  /* ---------- sending + results ---------- */
+  function hint(t) { $("hint").innerHTML = t; }
+  function feedAdd(cid, text, desc) {
+    const f = $("feed"); if (f.firstElementChild && !f.firstElementChild.dataset.cid) f.innerHTML = "";
+    const li = document.createElement("li"); li.dataset.cid = cid;
+    li.innerHTML = `<div class="q">“${esc(text)}”</div><div class="a"><span class="pend">${esc(desc)} · sending…</span></div>`;
+    f.prepend(li); while (f.children.length > 12) f.lastChild.remove();
+    return li;
+  }
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  function sendCmd(text) {
+    text = text.trim(); if (!text) return;
+    const acts = P.parse(text, deck);
+    if (!acts.length) { hint(`Didn't catch a card + place in<br>“${esc(text)}”`); glow("err", 900); buzz([40, 60, 40]); return; }
+    const cid = CRRelay.uid(), desc = P.describe(acts);
+    const li = feedAdd(cid, text, desc);
+    const t0 = performance.now();
+    pendingCmds.set(cid, { li, t0 });
+    glow("wait");
+    hint(`Sent: <b>${esc(desc)}</b>`);
+    relay.send({ t: "cmd", cid, text }).then(ok => {
+      if (!ok) { li.querySelector(".a").innerHTML = `<span class="no">✗ not sent - check your internet</span>`; glow("err", 1200); pendingCmds.delete(cid); }
+    });
+    setTimeout(() => {
+      if (!pendingCmds.has(cid)) return;
+      pendingCmds.delete(cid);
+      li.querySelector(".a").innerHTML = `<span class="no">✗ the laptop did not answer - is the arena page open with room ${room}?</span>`;
+      glow("err", 1500);
+    }, 15000);
+  }
+  function onResult(m) {
+    const p = pendingCmds.get(m.cid); if (!p) return;
+    pendingCmds.delete(m.cid);
+    const rt = Math.round(performance.now() - p.t0);
+    const r = (m.results || []).map(x => x.deployed ? `<span class="ok">✓ ${esc(x.action)}</span>` : `<span class="no">✗ ${esc(x.action)}: ${esc(x.status)}</span>`).join("<br>");
+    p.li.querySelector(".a").innerHTML = `${r || esc(m.understood)}<br><span style="font-size:11.5px">round trip ${rt} ms</span>`;
+    if (m.ok) { glow("done", 900); buzz(60); hint(`✓ <b>${esc(m.understood)}</b>`); }
+    else { glow("err", 1200); buzz([40, 60, 40]); hint(`✗ ${esc((m.results && m.results[0] && m.results[0].status) || "not played")}`); }
+  }
+  $("typef").onsubmit = e => { e.preventDefault(); sendCmd($("typed").value); $("typed").value = ""; $("typed").blur(); };
+
+  /* ---------- speech: the phone browser's recognizer ---------- */
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  function noVoice(msg) { const w = $("nosr"); w.style.display = "block"; w.innerHTML = msg; }
+  if (!SR) noVoice("Voice is not available in this browser. Open this page in <b>Chrome</b> (Android) or <b>Safari</b> (iPhone) - camera-app QR viewers often can't use the mic. Tapping cards below works everywhere.");
+  function bestAlt(r) {
+    for (let k = 0; k < r.length; k++) if (P.parse(r[k].transcript, deck).length) return r[k].transcript.trim();
+    return r[0].transcript.trim();
+  }
+  let wakeLock = null;
+  async function keepAwake(on) {
+    try { if (on && !wakeLock && navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen"); else if (!on && wakeLock) { wakeLock.release(); wakeLock = null; } } catch (e) { }
+  }
+  function startListen() {
+    if (!SR || listening) return;
+    rec = new SR(); rec.lang = "en-US"; rec.interimResults = true; rec.maxAlternatives = 5; rec.continuous = false;
+    rec.onresult = e => {
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) { const t = bestAlt(r); $("heard").className = "final"; $("heard").textContent = "“" + t + "”"; sendCmd(t); }
+        else interim += r[0].transcript;
+      }
+      if (interim.trim()) { $("heard").className = "partial"; $("heard").textContent = interim.trim() + "…"; }
+    };
+    rec.onerror = e => {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") { handsFree = false; paintHF(); noVoice("The microphone is blocked. Allow it for this site (address bar ⓘ / aA → Microphone), or tap cards below."); }
+      else if (e.error === "no-speech") hint("I didn't hear anything - tap and speak closer to the phone.");
+      else if (e.error === "network") hint("Speech needs internet on the phone.");
+    };
+    rec.onend = () => { listening = false; if (!document.body.classList.contains("done") && !document.body.classList.contains("err") && !document.body.classList.contains("wait")) glow(null); if (handsFree) setTimeout(startListen, 250); else keepAwake(false); };
+    try { rec.start(); listening = true; glow("listen"); hint("Listening… say a card + a place"); $("heard").textContent = ""; keepAwake(true); buzz(20); }
+    catch (e) { listening = false; }
+  }
+  function stopListen() { handsFree = false; paintHF(); try { rec && rec.stop(); } catch (e) { } }
+  $("mic").onclick = () => listening ? stopListen() : startListen();
+  function paintHF() { $("hf").classList.toggle("on", handsFree); }
+  $("hf").onclick = () => { handsFree = !handsFree; paintHF(); if (handsFree) startListen(); else stopListen(); };
+})();
+</script>
+</body>
+</html>

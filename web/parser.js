@@ -5,8 +5,14 @@
   const SPLIT = /\b(?:then|and then|and|after that|also|next)\b|[,;.]/;
   const FILLER = new Set(["drop", "play", "put", "place", "deploy", "send", "use", "cast", "throw", "in", "the",
     "on", "at", "to", "a", "of", "it", "please", "now", "go", "my", "our"]);
-  const POS_WORDS = new Set(["left", "right", "bridge", "middle", "center", "centre", "mid", "king", "tower",
-    "behind", "back", "front", "enemy", "their", "opponent", "opposite", "lane", "own"]);
+  const ENEMY_WORDS = ["enemy", "enemies", "enemys", "their", "theirs", "opponent", "opponents", "opposite", "his",
+    "them", "rival", "attack"];
+  const OWN_WORDS = ["my", "our", "own", "mine"];
+  const CENTRE_WORDS = ["middle", "center", "centre", "mid", "central", "main"];
+  const MODIFIER_WORDS = new Set([...ENEMY_WORDS, ...OWN_WORDS]);
+  const POS_WORDS = new Set(["left", "right", "bridge", "middle", "center", "centre", "mid", "central", "main", "king",
+    "tower", "towers", "behind", "back", "front", "lane", "enemy", "enemies", "enemys", "their", "theirs", "opponent",
+    "opponents", "opposite", "them", "rival", "attack", "own", "mine"]);
   const has = (w, list) => list.some(x => w.has(x));
   const wordRe = p => new RegExp("\\b" + p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b");
 
@@ -64,20 +70,31 @@
   function findPosition(seg, card) {
     const w = new Set(seg.split(" ").filter(Boolean));
     const spell = card != null && canGoAnywhere(card);
-    const own = has(w, ["my", "our", "own"]);
-    const enemy = has(w, ["enemy", "their", "opponent", "opposite", "his"]);
+    const own = has(w, OWN_WORDS);
+    const enemy = !own && has(w, ENEMY_WORDS);
+    const centre = has(w, CENTRE_WORDS), tower = has(w, ["tower", "towers"]), attack = enemy || (spell && !own);
     let side = w.has("left") ? "left" : w.has("right") ? "right" : null;
     if (w.has("bridge")) return `${side || "left"} bridge`;
     if (has(w, ["behind", "back"])) {
       if (w.has("king")) return "behind king";
-      if (w.has("tower") && side) return `behind ${side} tower`;
+      if (tower && side) return `behind ${side} tower`;
       return side ? `back ${side}` : "behind king";
     }
-    if (w.has("king")) return enemy || (spell && !own) ? "enemy king" : "front king";
-    if (w.has("tower")) { side = side || "left"; return enemy || (spell && !own) ? `enemy ${side} tower` : `${side} tower`; }
-    if (side) return enemy ? `enemy ${side}` : side;
-    if (has(w, ["middle", "center", "centre", "mid"])) return enemy ? "enemy middle" : "middle";
+    if (w.has("king") || (tower && !side && centre)) return attack ? "enemy king" : "front king";   // centre tower = king tower
+    if (tower) { side = side || "left"; return attack ? `enemy ${side} tower` : `${side} tower`; }
+    if (side) return !enemy ? side : spell ? `enemy ${side} tower` : `enemy ${side}`;
+    if (enemy) return spell ? "enemy king" : "enemy middle";
     return "middle";
+  }
+
+  // a full command: a play with a place word; strict = not ending on "enemy" / "their" / "my" ... (keep listening)
+  function isComplete(text, deck, strict) {
+    const a = parse(text, deck);
+    if (!a.length) return false;
+    if (a[a.length - 1].kind !== "play") return true;
+    const ws = normalize(text).trim().split(/[\s,;.]+/);
+    if (strict && ws.length && (MODIFIER_WORDS.has(ws[ws.length - 1]) || FILLER.has(ws[ws.length - 1]))) return false;
+    return ws.some(x => POS_WORDS.has(x));
   }
 
   function normalize(t) {
@@ -113,5 +130,5 @@
       : `${(a.card || (a.slot != null ? "card " + (a.slot + 1) : "?")).toUpperCase()} @ ${a.pos}`).join("  →  ") || "(no command understood)";
   }
 
-  window.CRParser = { parse, describe, cost, ctype, canGoAnywhere, allPhrases, partialRatio };
+  window.CRParser = { parse, describe, isComplete, cost, ctype, canGoAnywhere, allPhrases, partialRatio };
 })();

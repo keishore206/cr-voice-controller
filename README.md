@@ -4,7 +4,14 @@
 
 **Demo video (2:58):** [docs/demo.mp4](docs/demo.mp4). A full Training Camp match played by voice only, with 27 of 27 commands deployed, a median reaction of 179 ms and zero screen touches.
 
-**Try it in the browser:** [keishore206.github.io/cr-voice-controller](https://keishore206.github.io/cr-voice-controller/) ([auto demo](https://keishore206.github.io/cr-voice-controller/?auto=1)) · or deploy your own copy: [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/keishore206/cr-voice-controller)
+**Try it in the browser: [cr-voice-controller.onrender.com](https://cr-voice-controller.onrender.com/)**. The start page asks who you are:
+
+| | Page | How to test |
+|---|---|---|
+| 🧑 **Human** | [arena](https://cr-voice-controller.onrender.com/arena.html) | Open it on a laptop and **scan the QR code with your phone**. The phone becomes the microphone on **any network** (different Wi-Fi or mobile data). The laptop mic (Chrome / Edge) and a typed box also work. |
+| 🤖 **AI agent** | [agent test page](https://cr-voice-controller.onrender.com/agent.html) | No microphone: send the text a player would say and get JSON back. Example: [`agent.html?selftest=1&cmd=fireball on the enemy center tower`](https://cr-voice-controller.onrender.com/agent.html?selftest=1&cmd=fireball%20on%20the%20enemy%20center%20tower). [llms.txt](https://cr-voice-controller.onrender.com/llms.txt) describes every page. |
+
+Mirror on GitHub Pages: [keishore206.github.io/cr-voice-controller](https://keishore206.github.io/cr-voice-controller/) · deploy your own copy: [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/keishore206/cr-voice-controller)
 
 ## Phone app (`android/`): no laptop needed
 The whole controller runs **on the phone**: you speak, the card is dragged from your hand to the spot, and a **neon border glows around the screen** while you talk and flashes when the card lands.
@@ -23,13 +30,16 @@ Accessibility service ─► drag the card from its slot to the spot  +  glowing
 - **Build:** `python android/prepare_assets.py` (copies your calibration + learned cards, downloads the 40 MB speech model), then build `android/` with Android Studio or `gradle assembleDebug`. Output: `android/app/build/outputs/apk/debug/app-debug.apk`.
 - **Install:** `android\install.bat` with the phone on USB, or copy the APK to the phone and open it.
 - **On the phone:** 1) Accessibility → *CR Voice controller* → ON (Android 13+: App info → ⋮ → *Allow restricted settings* first), 2) allow the microphone, 3) **START** → allow screen recording (*Entire screen*). The app then opens Clash Royale. Say "giant right bridge".
-- Tests on the laptop: the Java parser matches `parser.py` on 40/40 phrases; the Java hand reader matches the Python one on 8 real battle screenshots (scores 0.96 to 0.99, ~40 ms per frame); the grammar recognizer got 15/15 spoken commands right.
+- Tests on the laptop: the Java parser matches `parser.py` on 40/40 phrases (and `web/parser.js` on 35/35); the Java hand reader matches the Python one on 8 real battle screenshots (scores 0.96 to 0.99, ~40 ms per frame); the grammar recognizer got 15/15 spoken commands right.
 - New deck: in the app, type the 4 cards in your hand and press **LEARN** during a battle.
 
 ## Web demo (`web/`)
-The same command-center UI and the same command parser, running in a browser with a **simulated arena** in place of the phone (no game assets). Tap **"Tap to talk"** and say a command (Chrome or Edge), type one, or press **▶ Auto demo**.
-- `web/parser.js` is a line-for-line port of `parser.py`; `web/cards.js` and `web/index.html` are generated from `cards.py` and `ui/neon.html` by `python web/build.py`, so the web and desktop versions stay in sync.
-- `web/sim.js` simulates the hand (4 cards + next), elixir (2× speed), deploys, tower damage and card cycling, and drives the UI through the same API the desktop app uses.
+The same command-center UI and the same command parser, running in a browser with a **simulated arena** in place of the phone (no game assets). Tap **"Tap to talk"** and say a command (Chrome or Edge), type one, press **▶ Auto demo**, or scan the **QR code** to talk from a phone.
+- Pages: `index.html` (Human / AI agent start page), `arena.html` (the arena + QR code), `mic.html` (phone mic), `agent.html` (agent test page with a 21-command self-test, a URL API and `window.CRVoice`), `llms.txt`.
+- **Phone mic over any network:** `web/relay.js` sends only the recognised text (never audio) through a public HTTPS pub/sub topic ([ntfy.sh](https://ntfy.sh), one random 6-letter room per laptop tab). The phone and the laptop need no shared Wi-Fi, and the static site needs no server. Measured round trip, phone command to arena result and back: about 0.5 to 1.2 s.
+- `web/parser.js` is a line-for-line port of `parser.py`; `web/cards.js` and `web/arena.html` are generated from `cards.py` and `ui/neon.html` by `python web/build.py`, so the web and desktop versions stay in sync.
+- `web/sim.js` simulates the hand (4 cards + next), elixir (2× speed), deploys, tower damage and card cycling, and drives the UI through the same API the desktop app uses. `CRSim.run(text)` returns the result of one command (used by the phone relay and the agent page).
+- "Enemy" commands: *enemy / their / opponent / attack* aim at the enemy side. A spell at the enemy centre or middle hits the enemy king tower ("fireball on the enemy center tower", "arrows to enemy middle"), and "fireball enemy left" hits the left princess tower. The rule is the same in `parser.py`, `web/parser.js` and the phone app.
 - Browser speech recognition is used here; the desktop app's recognizer and AI noise filter run fully offline.
 - Hosting: `render.yaml` publishes `web/` as a Render static site; the `gh-pages` branch (a copy of `web/`, made with `git subtree split --prefix web`) serves it on GitHub Pages.
 

@@ -17,6 +17,10 @@
 
   /* ---------------- game state ---------------- */
   const ev = [];
+  const subs = new Set();                    // CRSim.run() listeners: every event also goes to them
+  const pushEv = ev.push.bind(ev);
+  ev.push = (...es) => { for (const e of es) for (const f of subs) { try { f(e); } catch (x) { } } return pushEv(...es); };
+  let curRid = null;                         // id of the CRSim.run() call whose command is being executed
   let el = 5, wait = true, hand = [], queue = [], lastPlay = null, pending = null, micLvl = 0, renderMs = 0;
   const lats = [];
   function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -43,9 +47,9 @@
     }
     const card = a.card || hand[a.slot];
     const label = `${card || "card " + (a.slot + 1)} -> ${a.pos}`;
-    if (!card || !hand.includes(card)) { ev.push({ t: "act", label, status: "NOT IN HAND", slot: -1 }); return; }
-    if (pending) ev.push({ t: "act", label: `${pending.card} -> ${pending.pos}`, status: "skipped" });
-    pending = { card, pos: a.pos, t0, label };
+    if (!card || !hand.includes(card)) { ev.push({ t: "act", label, status: "NOT IN HAND", slot: -1, rid: curRid, card, pos: a.pos }); return; }
+    if (pending) ev.push({ t: "act", label: `${pending.card} -> ${pending.pos}`, status: "skipped", rid: pending.rid, card: pending.card, pos: pending.pos });
+    pending = { card, pos: a.pos, t0, label, rid: curRid };
     lastPlay = { kind: "play", card, pos: a.pos };
     tryDeploy();
   }
@@ -53,20 +57,22 @@
     if (!pending) return;
     const cost = P().cost(pending.card);
     const i = hand.indexOf(pending.card);
-    if (i < 0) { ev.push({ t: "act", label: pending.label, status: "NOT IN HAND", slot: -1 }); pending = null; return; }
+    const P0 = { rid: pending.rid, card: pending.card, pos: pending.pos };
+    if (i < 0) { ev.push(Object.assign({ t: "act", label: pending.label, status: "NOT IN HAND", slot: -1 }, P0)); pending = null; return; }
     if (el + 1e-6 < cost) {
-      if (!wait) { ev.push({ t: "act", label: pending.label, status: "not enough elixir", slot: -1 }); ev.push({ t: "log", text: "not enough elixir (wait for elixir is off)" }); pending = null; return; }
+      if (!wait) { ev.push(Object.assign({ t: "act", label: pending.label, status: "not enough elixir", slot: -1 }, P0)); ev.push({ t: "log", text: "not enough elixir (wait for elixir is off)" }); pending = null; return; }
       if (!pending.waiting) { pending.waiting = true; }
       const k = `${Math.floor(el)}/${cost}`;
-      if (pending.k !== k) { pending.k = k; ev.push({ t: "act", label: pending.label, status: `waiting elixir ${k}` }); }
+      if (pending.k !== k) { pending.k = k; ev.push(Object.assign({ t: "act", label: pending.label, status: `waiting elixir ${k}` }, P0)); }
       return;
     }
     el -= cost;
     const ms = Math.max(1, Math.round(now() - pending.t0));
-    spawn(pending.card, pending.pos);
+    const at = spawn(pending.card, pending.pos);
     hand[i] = queue.shift(); queue.push(pending.card);
     lats.push(ms);
-    ev.push({ t: "act", label: pending.label, status: `DEPLOYED  slot ${i + 1}  ${ms} ms (sim)`, slot: i });
+    ev.push(Object.assign({ t: "act", label: pending.label, status: `DEPLOYED  slot ${i + 1}  ${ms} ms (sim)`, slot: i, ms,
+      at: at.map(v => +v.toFixed(3)), spell: P().ctype(pending.card) === "S" }, P0));
     pending = null;
   }
 
@@ -124,7 +130,7 @@
       setTimeout(() => {
         for (const tw of towers) if (tw.enemy && tw.hp > 0 && Math.hypot(tw.x - x, (tw.y - y) * 2.17) < r + tw.r * .6) hit(tw, SPELL_DMG(card));
       }, 380);
-      return;
+      return [x, y];
     }
     const n = COUNT[card] || 1;
     for (let k = 0; k < n; k++) {
@@ -133,6 +139,7 @@
         sp: card === "giant" || card === "golem" ? .045 : /hog|ram|prince|bats|minion|spirit|breaker/.test(card) ? .11 : .07,
         range: RANGED.test(card) ? .14 : .045, building: type === "B", born: t, label: abbr(card), r: n > 3 ? .018 : .026 });
     }
+    return [x, y];
   }
   function hit(tw, dmg) {
     if (tw.hp <= 0) return;
@@ -405,14 +412,17 @@
       #nf.cta i{background:#22e6a0;box-shadow:0 0 .6em #22e6a0}
       @keyframes cta{50%{box-shadow:0 0 1.2em rgba(34,230,160,.6)}}
       #narrow{display:none;position:fixed;inset:auto 0 0 0;z-index:9;padding:.7em 1em;background:rgba(20,22,60,.95);color:#dfe5ff;font-size:13px;text-align:center}
-      @media (max-width:820px),(max-height:520px){#narrow{display:block}}`;
+      @media (max-width:820px),(max-height:520px){#narrow{display:block}}
+      html.embed #narrow,html.embed #win .wb,html.embed #win .tag{display:none!important}`;
+    if (new URLSearchParams(location.search).has("embed")) document.documentElement.classList.add("embed");
     document.head.appendChild(st);
     const win = $("win");
     const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "Web demo · simulated arena · not affiliated with Supercell";
     const demo = document.createElement("button"); demo.className = "wb"; demo.textContent = "▶ Auto demo"; demo.onclick = () => autoDemo(demo);
     const gh = document.createElement("a"); gh.className = "wb"; gh.href = GITHUB; gh.target = "_blank"; gh.rel = "noopener";
     gh.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.34c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.66 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>Desktop app';
-    win.prepend(tag, demo, gh);
+    const home = document.createElement("a"); home.className = "wb"; home.href = "./"; home.textContent = "⌂ Home"; home.title = "Human / AI agent start page";
+    win.prepend(tag, home, demo, gh);
     if (new URLSearchParams(location.search).has("auto")) setTimeout(() => autoDemo(demo), 600);   // shareable ?auto link
     $("nf").onclick = startVoice;
     $("nf").title = "Browser speech recognition. The desktop app runs fully offline with an AI noise filter (DTLN + Silero VAD).";
@@ -423,6 +433,63 @@
     document.body.appendChild(n);
     chip();
   }
+
+  /* ---------------- programmatic API: phone remote (remote.js) + agent test page (agent.html) ---------------- */
+  function state() {
+    const hp = {}; for (const t of towers) hp[t.id] = Math.round(t.hp);
+    return {
+      hand: hand.slice(), next: queue[0], elixir: +el.toFixed(1), crowns: Math.min(3, crowns), deck: DECK.slice(),
+      towers: { enemy: { left: hp.eL, king: hp.eK, right: hp.eR }, mine: { left: hp.pL, king: hp.pK, right: hp.pR } },
+    };
+  }
+  let ridN = 0;
+  const TERMINAL = /DEPLOYED|NOT IN HAND|not enough|skipped/;
+  /** Run one command exactly like a spoken one. Resolves when every play in it is deployed / refused (max 12 s). */
+  function practiceSetup(acts) {           // practice mode: named deck cards are drawn into the hand, elixir is full
+    el = 10;
+    const want = acts.map(a => a.kind === "play" ? a.card : a.kind === "repeat" && lastPlay ? lastPlay.card : null)
+      .filter(c => c && DECK.includes(c));
+    for (const c of want) {
+      if (hand.includes(c)) continue;
+      const k = hand.findIndex(h => !want.includes(h)), q = queue.indexOf(c);
+      if (k < 0 || q < 0) continue;
+      queue[q] = hand[k]; hand[k] = c;
+    }
+  }
+  function runCmd(text, src, opts) {
+    text = String(text || "").trim();
+    return new Promise(resolve => {
+      const rid = ++ridN, acts = P().parse(text, DECK);
+      if (opts && opts.practice) practiceSetup(acts);
+      const plays = acts.filter((a, i) => a.kind === "play" || a.kind === "cycle"
+        || (a.kind === "repeat" && (lastPlay || acts.slice(0, i).some(b => b.kind === "play")))).length;
+      const out = { command: text, understood: P().describe(acts), actions: acts, results: [], ok: false, practice: !!(opts && opts.practice) };
+      let done = 0, fin = false, to = null;
+      const finish = () => {
+        if (fin) return; fin = true; subs.delete(f); clearTimeout(to);
+        const spell = out.results.some(r => r.deployed && r.spell);     // let the spell land, so tower HP shows the hit
+        // ok: something was played - or, for "cancel", the command was understood and done
+        setTimeout(() => { out.ok = plays > 0 ? out.results.some(r => r.deployed) : acts.length > 0; out.state = state(); resolve(out); }, spell ? 700 : 0);
+      };
+      const f = e => {
+        if (e.t !== "act" || e.rid !== rid) return;
+        const st = e.status.replace(/\s+/g, " ").trim();
+        const prev = out.results.find(r => r.action === e.label && !TERMINAL.test(r.status));
+        const r = prev || { action: e.label, card: e.card || null, place: e.pos || null };
+        r.status = st; r.deployed = /DEPLOYED/.test(st);
+        if (e.at) { r.at = e.at; r.ms = e.ms; r.spell = !!e.spell; r.slot = e.slot + 1; }
+        if (!prev) out.results.push(r);
+        if (TERMINAL.test(st) && ++done >= plays) finish();
+      };
+      subs.add(f);
+      to = setTimeout(finish, 12000);
+      if (src) ev.push({ t: "log", text: `${src}: “${text}”` });
+      curRid = rid;
+      try { send(text, now()); } finally { curRid = null; }
+      if (!plays) finish();
+    });
+  }
+  window.CRSim = { run: runCmd, state, parse: t => P().parse(t, DECK), log: text => ev.push({ t: "log", text }) };
 
   /* ---------------- API used by ui/neon.html ---------------- */
   window.WEB_API = {
