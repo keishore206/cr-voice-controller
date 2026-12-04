@@ -23,3 +23,7 @@ video/probe/
 video/qa/
 video/*.mp4
 *.wav
+device.json
+
+# AI noise filter test output
+tests/noise_out/

@@ -2,6 +2,9 @@
 Voice-to-Action Clash Royale Controller
   python main.py            -> voice + overlay
   python main.py --adb      -> tap via adb instead of the scrcpy window (slower fallback)
+  python main.py --wifi     -> connect to the phone over Wi-Fi first
+  python main.py --classic  -> old compact tkinter panel instead of the neon command center
+  python main.py --no-denoise -> raw mic straight to the recognizer (AI noise filter off)
 """
 import os
 import queue
@@ -50,12 +53,14 @@ class Controller:
         self.lat = []
         self.gen = 0          # command generation: a newer command replaces older ones still waiting
         self.mic_level = 0
+        self.noise = None     # AI noise filter stats (denoise.py): noise cut in dB, voice detected, cpu ms
         threading.Thread(target=self.vision_loop, daemon=True).start()
         threading.Thread(target=self.exec_loop, daemon=True).start()
 
     # ---------------- vision ----------------
     def vision_loop(self):
         last_rect = 0
+        self.mirror_ok = True
         while True:
             t = time.perf_counter()
             if t - last_rect > 1.0:
@@ -64,6 +69,14 @@ class Controller:
                 except Exception:
                     pass
                 last_rect = t
+            ok = self.scr.visible()
+            if ok != self.mirror_ok:
+                self.mirror_ok = ok
+                self.emit("log", "phone mirror back - resumed" if ok else
+                          "phone mirror hidden or covered - paused (bring the window back to play)")
+            if not ok:          # what's on screen there is not the phone: don't read it
+                time.sleep(0.1)
+                continue
             try:
                 f = self.scr.grab()
                 hand, conf = self.vis.read_hand(f)
@@ -182,7 +195,8 @@ class Controller:
         label = f"{card or 'card %d' % (fixed_slot + 1)} -> {pos}"
         self.emit("act", (label, "waiting", DIM))
         # wait for a fresh frame after the previous deploy so the hand is up to date
-        while self.snapshot()[2] < self.last_deploy + 0.3:
+        t_wait = time.perf_counter()
+        while self.snapshot()[2] < self.last_deploy + 0.3 and time.perf_counter() - t_wait < 3.0:
             time.sleep(0.01)
         t_start = time.perf_counter()
         shown = None
@@ -195,14 +209,20 @@ class Controller:
 
         while True:
             hand, el, _ = self.snapshot()
+            in_battle = any(hand)               # no card visible = menu / loading screen: never tap blind there
             if fixed_slot is not None:
-                slot = fixed_slot
-                card = hand[slot] or card
+                slot = fixed_slot if in_battle else -1
+                card = hand[fixed_slot] or card
             else:
                 slot = self.find_slot(card)
             need = cards.cost(card) if card else 0
             waited = time.perf_counter() - t_start
-            if slot < 0:
+            if not in_battle:
+                if waited > 4.0:
+                    self.emit("act", (label, "not played - no battle on screen", BAD))
+                    return
+                show("no battle on screen - waiting", DIM)
+            elif slot < 0:
                 if waited > 4.0:
                     self.emit("act", (label, "NOT IN HAND (or say 'card 1-4')", BAD))
                     return
@@ -221,6 +241,14 @@ class Controller:
         el_before = self.snapshot()[1]
         method = "adb"
         if not self.use_adb:
+            # mouse taps land on whatever is on screen: only tap when the phone mirror is really visible
+            t_hide = time.perf_counter()
+            while not self.scr.visible():
+                if time.perf_counter() - t_hide > 3.0 or a.get("gen", self.gen) < self.gen:
+                    self.emit("act", (label, "not played - phone mirror is hidden (bring the window back)", BAD))
+                    return
+                show("phone mirror hidden - waiting", ACC)
+                time.sleep(0.05)
             # 1) fast path: tap card, tap arena through the mirror window
             self.scr.tap(sx, sy)
             time.sleep(0.08)  # let the game register the card selection before the arena tap
@@ -404,13 +432,27 @@ class Overlay:
                 lb.config(text="?", fg=DIM, bg="#232733")
         lv = self.ctl.mic_level
         bars = "▮" * min(10, (lv + 9) // 10) + "▯" * (10 - min(10, (lv + 9) // 10))
-        self.vms.config(text=f"mic {bars}   vision {vms:.0f} ms")
+        nz = self.ctl.noise
+        ai = f"   AI filter -{nz['cut_db']:.0f} dB" if nz else ""
+        self.vms.config(text=f"mic {bars}   vision {vms:.0f} ms{ai}")
         self.root.after(30, self.poll)
 
 
 def main():
+    if "--wifi" in sys.argv:
+        import wireless
+        print("Connecting to the phone over Wi-Fi ...")
+        if not wireless.ensure():
+            sys.exit("Wireless connection failed - see the steps above (same Wi-Fi + Wireless debugging on).")
     ctl = Controller(use_adb="--adb" in sys.argv)
-    ov = Overlay(ctl)
+    neon = None
+    if "--classic" not in sys.argv:
+        try:
+            import neon_ui
+            neon = neon_ui
+        except Exception as e:  # pywebview missing -> old panel still works
+            print(f"Neon UI unavailable ({e}) - using the classic panel. Fix: pip install pywebview")
+    ov = None if neon else Overlay(ctl)
     deck = ctl.vis.deck
     if len(deck) < 8:
         ctl.emit("log", f"only {len(deck)}/8 cards learned - run calibrate.py learn")
@@ -419,11 +461,16 @@ def main():
         vl = make_listener(deck, on_final=lambda t, te: ctl.handle_text(t, te),
                            on_partial=lambda p: ctl.emit("partial", p),
                            on_level=lambda lv: setattr(ctl, "mic_level", lv),
-                           engine="vosk" if "--vosk" in sys.argv else "sapi")
+                           engine="vosk" if "--vosk" in sys.argv else "sapi",
+                           denoise="--no-denoise" not in sys.argv,          # AI noise filter (denoise.py)
+                           on_stats=lambda s: setattr(ctl, "noise", s))
         vl.start()
     except Exception as e:
         ctl.emit("log", f"mic error: {e} (typing still works)")
-    ov.root.mainloop()
+    if neon:
+        neon.run(ctl)
+    else:
+        ov.root.mainloop()
 
 
 if __name__ == "__main__":

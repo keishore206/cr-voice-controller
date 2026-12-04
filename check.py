@@ -30,21 +30,42 @@ except Exception as e:
     report(False, f"tkinter missing: {e}",
            "Re-run the Python installer > Modify > tick 'tcl/tk and IDLE' > Install")
 
+try:
+    import webview  # noqa: F401
+    report(True, "Neon command-center UI (pywebview) installed")
+except ImportError:
+    report(False, "pywebview missing (neon UI)", "Run setup.bat again with internet on - or start with: run.bat --classic")
+
+try:
+    import denoise
+    report(denoise.available(), "AI noise filter (DTLN + Silero VAD models)",
+           "Run setup.bat again (needs onnxruntime) - or start with: run.bat --no-denoise")
+except Exception as e:
+    report(False, f"AI noise filter: {e}", "Run setup.bat again with internet on")
+
 import screen  # noqa: E402
 report(os.path.exists(screen.ADB) and os.path.exists(screen.SCRCPY), "adb + scrcpy found in tools folder",
        "Copy the whole cr_voice folder including the tools folder")
 
+try:  # a saved Wi-Fi phone counts too
+    import json
+    _s = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "device.json")))["serial"]
+    screen.adb("connect", _s, timeout=8)
+except Exception:
+    pass
 devs = screen.adb("devices")
 if "offline" in devs:
     screen.adb("reconnect", "offline")
     devs = screen.adb("devices")
 lines = [l for l in devs.splitlines()[1:] if l.strip()]
 if any(l.endswith("device") for l in lines):
-    report(True, "Phone connected: " + lines[0].split()[0])
+    ser = [l.split()[0] for l in lines if l.endswith("device")]
+    report(True, "Phone connected: " + ", ".join(f"{s} ({'Wi-Fi' if ':' in s else 'USB'})" for s in ser))
 elif any("unauthorized" in l for l in lines):
     report(False, "Phone found but not allowed", "Unlock the phone and tap ALLOW on 'Allow USB debugging?' (tick 'Always allow')")
 else:
-    report(False, "No phone found", "Plug in USB cable, turn on USB debugging, set USB mode to 'File transfer'")
+    report(False, "No phone found", "Plug in USB cable, turn on USB debugging, set USB mode to 'File transfer' "
+                                    "- or go wireless: run.bat pair")
 
 r = subprocess.run(["powershell", "-NoProfile", "-Command",
                     "Add-Type -AssemblyName System.Speech; [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers() | % { $_.Culture.Name }"],

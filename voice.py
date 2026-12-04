@@ -48,19 +48,29 @@ MIN_CONF_SPECIAL = 0.55   # cancel / repeat / cycle: short words that noise can 
 HYP_STALL = 0.75          # partial result stuck this long (noise keeps the utterance open) -> act on it
 
 
-def make_listener(deck, on_final, on_partial=None, engine=None, on_level=None):
+def make_listener(deck, on_final, on_partial=None, engine=None, on_level=None, denoise=True, on_stats=None):
     if engine == "vosk":
         return VoiceListener(deck, on_final, on_partial)
-    return SapiListener(deck, on_final, on_partial, on_level)
+    return SapiListener(deck, on_final, on_partial, on_level, denoise=denoise, on_stats=on_stats)
 
 
 class SapiListener(threading.Thread):
-    """Windows built-in offline recognizer driven by a strict command grammar (no download needed)."""
+    """Windows built-in offline recognizer driven by a strict command grammar (no download needed).
+    With denoise=True the mic goes through the AI noise filter (denoise.py) before the recognizer."""
 
-    def __init__(self, deck, on_final, on_partial=None, on_level=None):
+    def __init__(self, deck, on_final, on_partial=None, on_level=None, denoise=True, on_stats=None):
         super().__init__(daemon=True)
         self.deck = deck
-        self.on_final, self.on_partial, self.on_level = on_final, on_partial, on_level
+        self.on_final, self.on_partial, self.on_level, self.on_stats = on_final, on_partial, on_level, on_stats
+        self.ai = False
+        if denoise:
+            try:
+                import denoise as dn
+                self.ai = dn.available()
+                if not self.ai:
+                    vlog("AI noise filter: models/onnxruntime missing - using the raw mic")
+            except Exception as e:
+                vlog(f"AI noise filter unavailable: {e}")
         card_phrases = cards.spoken_card_phrases(deck)
         gfile = os.path.join(HERE, "grammar.txt")
         with open(gfile, "w") as f:
@@ -73,13 +83,22 @@ class SapiListener(threading.Thread):
         self.lock = threading.Lock()
         self.hyp = None            # (text, time) of the latest partial in the current utterance
         self.fired = None          # text already executed for the current utterance (from a stalled partial)
-        vlog("=== voice listener starting, deck=%s" % (sorted(deck) if deck else "ALL"))
+        vlog("=== voice listener starting, deck=%s, AI noise filter %s"
+             % (sorted(deck) if deck else "ALL", "ON" if self.ai else "off"))
         self.proc = subprocess.Popen(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-             os.path.join(HERE, "sapi_listener.ps1"), gfile],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1, creationflags=0x08000000)
+             os.path.join(HERE, "sapi_listener.ps1"), gfile] + (["PCM"] if self.ai else []),
+            stdin=subprocess.PIPE if self.ai else None, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            bufsize=0, creationflags=0x08000000)
+        self.mic = None
         import atexit
         atexit.register(lambda: self.proc.poll() is None and self.proc.kill())
+
+    def _feed(self, pcm):
+        try:
+            self.proc.stdin.write(pcm)
+        except (OSError, ValueError):
+            pass
 
     def _status(self, msg):
         if self.on_partial:
@@ -121,9 +140,21 @@ class SapiListener(threading.Thread):
                 self._fire(text, h[1], "partial stalled %.2fs - noise?" % HYP_STALL)
                 self._status(f"(acted on partial: {text})")
 
+    def _start_mic(self):
+        import denoise as dn
+        self.mic = dn.DenoisedMic(self._feed, on_stats=self.on_stats)
+        self.mic.start()
+        time.sleep(1.0)
+        if self.mic.error:
+            vlog(f"AI noise filter mic error: {self.mic.error}")
+            self._status(f"⚠ mic error: {self.mic.error}")
+
     def run(self):
         threading.Thread(target=self._stall_watch, daemon=True).start()
-        for line in self.proc.stdout:
+        if self.ai:
+            threading.Thread(target=self._start_mic, daemon=True).start()
+        for raw in self.proc.stdout:
+            line = raw.decode("utf-8", "replace")
             parts = line.strip().split("|")
             kind = parts[0]
             if kind == "LEVEL":
@@ -181,7 +212,7 @@ class SapiListener(threading.Thread):
                              .get(parts[1], "⚠ audio: " + parts[1]))
             elif kind == "READY":
                 self._status("ready - speak a command")
-        err = self.proc.stderr.read()
+        err = self.proc.stderr.read().decode("utf-8", "replace")
         vlog("speech engine stopped: " + err[:500])
         self._status("speech engine stopped: " + err[:200])
 

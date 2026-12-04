@@ -1,0 +1,12 @@
+# Render Blueprint: the web demo (web/) as a free static site.
+# Deploy: https://render.com/deploy?repo=https://github.com/keishore206/cr-voice-controller
+services:
+  - type: web
+    name: cr-voice-controller
+    runtime: static
+    buildCommand: echo "static site - web/ is prebuilt by web/build.py"
+    staticPublishPath: ./web
+    headers:
+      - path: /*
+        name: Permissions-Policy
+        value: microphone=(self)

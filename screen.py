@@ -50,16 +50,28 @@ def device_size():
     return size
 
 
+def wireless_serial():
+    s = os.environ.get("ANDROID_SERIAL", "")
+    return s if (":" in s or "._adb-tls-connect." in s) else None
+
+
 def start_scrcpy():
     if find_window():
         return
+    wifi = wireless_serial()
+    if wifi and "device" not in adb("-s", wifi, "get-state"):
+        adb("connect", wifi, timeout=15)       # Wi-Fi dropped: reconnect
+        time.sleep(1)
     if "offline" in adb("devices"):
         adb("reconnect", "offline")
         time.sleep(2)
+    os.makedirs(os.path.join(HERE, "tools"), exist_ok=True)
     log = open(os.path.join(HERE, "tools", "scrcpy_log.txt"), "w")
+    # over Wi-Fi: smaller frame + lower bitrate keeps the mirror (and our screen reading) low-latency
+    quality = ["--max-size", "1024", "--video-bit-rate", "4M"] if wifi else ["--max-size", "1280", "--video-bit-rate", "8M"]
     subprocess.Popen([
         SCRCPY, "--window-title", WINDOW_TITLE, "--no-audio", "--max-fps", "60",
-        "--max-size", "1280", "--stay-awake", "--video-bit-rate", "8M", "--always-on-top",
+        *quality, "--stay-awake", "--always-on-top",
     ], stdout=log, stderr=log, creationflags=0x08000000)  # CREATE_NO_WINDOW
     for _ in range(200):  # up to 40 s: first start on a new laptop is slow
         time.sleep(0.2)
@@ -72,6 +84,43 @@ def start_scrcpy():
 
 def find_window():
     return user32.FindWindowW(None, WINDOW_TITLE)
+
+
+_saved_style = None
+DOCKED = False   # True while the neon UI owns the mirror: it handles z-order instead of "always on top"
+
+
+def place_window(x, y, w, h):
+    """Dock the phone mirror at an exact screen rect, without title bar (used by the neon UI)."""
+    global _saved_style, DOCKED
+    hwnd = find_window()
+    if not hwnd:
+        return False
+    DOCKED = True
+    style = user32.GetWindowLongW(hwnd, -16)               # GWL_STYLE
+    if _saved_style is None:
+        _saved_style = style
+    user32.SetWindowLongW(hwnd, -16, style & ~(0x00C00000 | 0x00040000))  # no caption / sizing border
+    user32.SetWindowPos(wt.HWND(hwnd), wt.HWND(-2), int(x), int(y), int(w), int(h),
+                        0x0020 | 0x0010)                   # not topmost | FRAMECHANGED | NOACTIVATE
+    return True
+
+
+def set_mirror_shown(show):
+    hwnd = find_window()
+    if hwnd:
+        user32.ShowWindow(hwnd, 4 if show else 0)          # SW_SHOWNOACTIVATE / SW_HIDE
+
+
+def restore_window():
+    """Give the mirror its title bar back (when the neon UI closes)."""
+    global DOCKED
+    DOCKED = False
+    hwnd = find_window()
+    if hwnd and _saved_style is not None:
+        user32.ShowWindow(hwnd, 4)
+        user32.SetWindowLongW(hwnd, -16, _saved_style)
+        user32.SetWindowPos(wt.HWND(hwnd), wt.HWND(-1), 0, 0, 0, 0, 0x0020 | 0x0001 | 0x0002 | 0x0010)
 
 
 class Screen:
@@ -87,10 +136,11 @@ class Screen:
         hwnd = find_window()
         if not hwnd:
             raise RuntimeError("scrcpy window not found")
-        if user32.IsIconic(hwnd):
-            user32.ShowWindow(hwnd, 9)  # restore if minimized
-        # keep the phone window above everything: we capture and tap screen pixels
-        user32.SetWindowPos(wt.HWND(hwnd), wt.HWND(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+        if not DOCKED:
+            if user32.IsIconic(hwnd):
+                user32.ShowWindow(hwnd, 9)  # restore if minimized
+            # keep the phone window above everything: we capture and tap screen pixels
+            user32.SetWindowPos(wt.HWND(hwnd), wt.HWND(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
         r = wt.RECT()
         user32.GetClientRect(hwnd, ctypes.byref(r))
         pt = wt.POINT(0, 0)
@@ -104,6 +154,18 @@ class Screen:
         y = pt.y + (ch - h) // 2
         self.rect = (x, y, w, h)
         return self.rect
+
+    def visible(self):
+        """Is the phone image really on screen (not hidden, minimized or covered)? We read and tap screen pixels."""
+        hwnd = find_window()
+        if not hwnd or not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd) or not self.rect:
+            return False
+        x, y, w, h = self.rect
+        for fx, fy in ((.5, .5), (.08, .06), (.92, .06), (.08, .94), (.92, .94)):
+            top = user32.WindowFromPoint(wt.POINT(int(x + fx * w), int(y + fy * h)))
+            if not top or user32.GetAncestor(top, 2) != hwnd:   # GA_ROOT
+                return False
+        return True
 
     def grab(self):
         x, y, w, h = self.rect
