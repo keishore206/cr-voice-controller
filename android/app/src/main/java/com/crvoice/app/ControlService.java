@@ -1,0 +1,389 @@
+package com.crvoice.app;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.content.res.AssetManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.SystemClock;
+
+import org.json.JSONArray;
+import org.vosk.LibVosk;
+import org.vosk.LogLevel;
+import org.vosk.Model;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Runs while the controller is on (foreground service: microphone + screen capture):
+ *   VoiceEngine  ->  parse  ->  queue  ->  executor: find the card in the hand, wait for elixir, drag it to the spot
+ *   vision thread: reads the hand + elixir from the screen ~6x per second
+ */
+public final class ControlService extends Service implements VoiceEngine.Listener {
+    public static final String ACTION_STOP = "stop", EXTRA_CODE = "code", EXTRA_DATA = "data";
+    public interface Ui {
+        void onLog(String line);
+
+        void onState(String[] hand, float elixir, boolean running);
+    }
+
+    static volatile ControlService inst;
+    static volatile Ui ui;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    private Cards cards;
+    private CommandParser parser;
+    private Vision vision;
+    private ScreenGrabber grab;
+    private VoiceEngine voice;
+    private Model model;
+    private SharedPreferences prefs;
+    private final LinkedBlockingQueue<Job> jobs = new LinkedBlockingQueue<>();
+    private final AtomicInteger gen = new AtomicInteger();
+    private volatile boolean running;
+    volatile String[] hand = new String[4];
+    volatile float elixir;
+    volatile long visionT;
+    private volatile long deployT;
+    private CommandParser.Action lastPlay;
+    private final List<Long> lats = new ArrayList<>();
+    private Thread visionThread, execThread;
+
+    static final class Job {
+        final CommandParser.Action a;
+        final long t0;
+        final int gen;
+
+        Job(CommandParser.Action a, long t0, int gen) { this.a = a; this.t0 = t0; this.gen = gen; }
+    }
+
+    // ---------- helpers for the UI ----------
+    public static void uiLog(String s) {
+        String line = String.format(Locale.US, "%tT  %s", System.currentTimeMillis(), s);
+        MAIN.post(() -> { Ui u = ui; if (u != null) u.onLog(line); });
+    }
+
+    private void uiState() {
+        String[] h = hand.clone();
+        float e = elixir;
+        boolean r = running;
+        MAIN.post(() -> { Ui u = ui; if (u != null) u.onState(h, e, r); });
+    }
+
+    private static CrAccessibility acc() { return CrAccessibility.get(); }
+
+    private void pill(String t, int kind, long ms) { CrAccessibility a = acc(); if (a != null) a.pill(t, kind, ms); }
+
+    // ---------- lifecycle ----------
+    @Override public IBinder onBind(Intent i) { return null; }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) { stopSelf(); return START_NOT_STICKY; }
+        if (running) return START_NOT_STICKY;
+        prefs = getSharedPreferences("crvoice", MODE_PRIVATE);
+        startInForeground();
+        running = true;
+        inst = this;
+        int code = intent == null ? 0 : intent.getIntExtra(EXTRA_CODE, 0);
+        Intent data = intent == null ? null : intent.getParcelableExtra(EXTRA_DATA);
+        try {
+            cards = Cards.load(this);
+            parser = new CommandParser(cards);
+            vision = new Vision(this);
+            if (data != null) grab = new ScreenGrabber(this, code, data, () -> uiLog("screen capture stopped"));
+        } catch (Exception e) {
+            uiLog("start failed: " + e);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        uiLog("deck: " + String.join(", ", vision.deck()));
+        visionThread = new Thread(this::visionLoop, "vision");
+        visionThread.start();
+        execThread = new Thread(this::execLoop, "exec");
+        execThread.start();
+        new Thread(this::startVoice, "voice-init").start();
+        return START_NOT_STICKY;
+    }
+
+    private void startInForeground() {
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        nm.createNotificationChannel(new NotificationChannel("ctl", "Voice controller", NotificationManager.IMPORTANCE_LOW));
+        PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, ControlService.class).setAction(ACTION_STOP),
+                PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent open = PendingIntent.getActivity(this, 2, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new Notification.Builder(this, "ctl")
+                .setSmallIcon(R.drawable.ic_bolt)
+                .setContentTitle("CR Voice is listening")
+                .setContentText("Say a card + a place, e.g. \"musketeer behind the king\"")
+                .setContentIntent(open)
+                .addAction(new Notification.Action.Builder(null, "Stop", stop).build())
+                .setOngoing(true)
+                .build();
+        if (Build.VERSION.SDK_INT >= 30)
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+        else if (Build.VERSION.SDK_INT == 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+        else startForeground(1, n);
+    }
+
+    @Override public void onDestroy() {
+        running = false;
+        inst = null;
+        gen.incrementAndGet();
+        if (voice != null) voice.shutdown();
+        if (execThread != null) execThread.interrupt();
+        if (grab != null) grab.stop();
+        if (model != null) try { model.close(); } catch (Exception ignored) { }
+        uiLog("stopped");
+        uiState();
+        super.onDestroy();
+    }
+
+    // ---------- voice ----------
+    private void startVoice() {
+        try {
+            LibVosk.setLogLevel(LogLevel.WARNINGS);
+            File dir = unpackModel();
+            uiLog("loading offline speech model…");
+            model = new Model(dir.getAbsolutePath());
+            voice = new VoiceEngine(model, grammar(), this);
+            voice.start();
+            uiLog("listening - say e.g. \"giant right bridge\"");
+            pill("CR Voice listening · say a card + a place", GlowView.LISTEN, 2500);
+            CrAccessibility a = acc();
+            if (a != null) a.flash(GlowView.LISTEN);
+        } catch (Throwable e) {
+            uiLog("speech model failed: " + e);
+        }
+    }
+
+    /** Vosk needs real files: copy assets/model to app storage once. */
+    private File unpackModel() throws Exception {
+        File dir = new File(getFilesDir(), "model");
+        String ver = Cards.readAsset(this, "model/version").trim();
+        File mark = new File(dir, "version");
+        if (mark.exists() && new String(java.nio.file.Files.readAllBytes(mark.toPath())).trim().equals(ver)) return dir;
+        uiLog("unpacking speech model (first start only)…");
+        copyAssets(getAssets(), "model", dir);
+        return dir;
+    }
+
+    private static void copyAssets(AssetManager am, String path, File out) throws Exception {
+        String[] list = am.list(path);
+        if (list == null || list.length == 0) {
+            out.getParentFile().mkdirs();
+            try (InputStream in = am.open(path); OutputStream o = new FileOutputStream(out)) {
+                byte[] b = new byte[65536];
+                for (int n; (n = in.read(b)) > 0; ) o.write(b, 0, n);
+            }
+            return;
+        }
+        out.mkdirs();
+        for (String f : list) copyAssets(am, path + "/" + f, new File(out, f));
+    }
+
+    /** Grammar: words of the 8 deck cards + places + fillers that the model knows, plus [unk] for anything else. */
+    private String grammar() throws Exception {
+        Set<String> known = new HashSet<>();
+        JSONArray v = new JSONArray(Cards.readAsset(this, "vocab.json"));
+        for (int i = 0; i < v.length(); i++) known.add(v.getString(i));
+        Set<String> w = new HashSet<>(cards.deckWords(vision.deck()));
+        w.addAll(CommandParser.FILLER);
+        w.addAll(CommandParser.POS_WORDS);
+        w.addAll(CommandParser.COMMON_WORDS);
+        JSONArray g = new JSONArray();
+        for (String x : w) if (known.contains(x)) g.put(x);
+        g.put("[unk]");
+        return g.toString();
+    }
+
+    @Override public void onPartial(String text) { pill("🎤 " + text + "…", GlowView.LISTEN, 1800); }
+
+    @Override public void onLevel(float level, boolean v) { CrAccessibility a = acc(); if (a != null) a.level(level, v); }
+
+    @Override public boolean isComplete(String text) { return parser.complete(text, vision.deck()); }
+
+    @Override public void onVoiceError(String msg) { uiLog("microphone/speech error: " + msg); }
+
+    @Override public void onFinal(String text, long tEnd) { submit(text, tEnd); }
+
+    /** Voice or typed command. */
+    public void submit(String text, long t0) {
+        long a = System.nanoTime();
+        List<CommandParser.Action> acts = parser.parse(text, vision.deck());
+        double ms = (System.nanoTime() - a) / 1e6;
+        String desc = CommandParser.describe(acts);
+        uiLog(String.format(Locale.US, "heard \"%s\" → %s  (%.1f ms)", text, desc, ms));
+        if (acts.isEmpty()) {
+            pill("“" + text + "” - not understood", GlowView.ERR, 2200);
+            CrAccessibility c = acc();
+            if (c != null) c.flash(GlowView.ERR);
+            return;
+        }
+        pill("“" + text + "”  →  " + desc, GlowView.LISTEN, 2500);
+        int g = gen.incrementAndGet();          // a new command replaces one still waiting
+        for (CommandParser.Action x : acts) jobs.add(new Job(x, t0, g));
+    }
+
+    // ---------- vision ----------
+    private void visionLoop() {
+        while (running) {
+            long t = SystemClock.uptimeMillis();
+            if (grab != null && !grab.stopped) {
+                Vision.Frame f = grab.grab();
+                if (f != null) {
+                    hand = vision.readHand(f);
+                    elixir = vision.readElixir(f);
+                    visionT = SystemClock.uptimeMillis();
+                    uiState();
+                }
+            }
+            long sleep = 160 - (SystemClock.uptimeMillis() - t);
+            if (sleep > 0) try { Thread.sleep(sleep); } catch (InterruptedException e) { return; }
+        }
+    }
+
+    public Vision.Frame frame() { return grab == null ? null : grab.grab(); }
+
+    public Vision vision() { return vision; }
+
+    boolean inBattle() {
+        for (String h : hand) if (h != null) return true;
+        return elixir > 0;
+    }
+
+    // ---------- executor ----------
+    private void status(Job j, String label, String s) { uiLog(label + "  " + s); }
+
+    private void execLoop() {
+        while (running) {
+            Job j;
+            try { j = jobs.take(); } catch (InterruptedException e) { return; }
+            try { run(j); } catch (InterruptedException e) { return; } catch (Exception e) { uiLog("error: " + e); }
+        }
+    }
+
+    private boolean waitFor(java.util.function.BooleanSupplier ok, long ms, Job j) throws InterruptedException {
+        long end = SystemClock.uptimeMillis() + ms;
+        while (!ok.getAsBoolean()) {
+            if (SystemClock.uptimeMillis() > end || j.gen != gen.get() || !running) return false;
+            Thread.sleep(40);
+        }
+        return true;
+    }
+
+    private void fail(String label, String why) {
+        uiLog(label + "  not played - " + why);
+        pill("✗ " + label + " - " + why, GlowView.ERR, 2600);
+        CrAccessibility c = acc();
+        if (c != null) c.flash(GlowView.ERR);
+    }
+
+    private void run(Job j) throws InterruptedException {
+        CommandParser.Action a = j.a;
+        if (j.gen != gen.get()) { uiLog("skipped (replaced by a newer command)"); return; }
+        if (a.kind.equals("cancel")) { jobs.clear(); uiLog("cancelled"); pill("cancelled", GlowView.WAIT, 1200); return; }
+        if (a.kind.equals("repeat")) { if (lastPlay == null) return; a = lastPlay.copy(); }
+        if (a.kind.equals("cycle")) {
+            String best = null;
+            for (String h : hand) if (h != null && (best == null || cards.cost(h) < cards.cost(best))) best = h;
+            if (best == null) { fail("cycle", "no cards seen"); return; }
+            a = new CommandParser.Action(best, null, "behind king");
+        }
+        String label = (a.card != null ? a.card : "card " + (a.slot + 1)) + " → " + a.pos;
+        CrAccessibility acc = acc();
+        if (acc == null) { fail(label, "turn on CR Voice in Accessibility settings"); return; }
+        if (!waitFor(acc::gameInFront, 3000, j)) { fail(label, "Clash Royale is not on screen"); return; }
+        if (grab == null) { fail(label, "screen capture is off - press START again"); return; }
+        final long after = deployT + 280;          // the hand must be re-read after the last deploy
+        if (!waitFor(() -> visionT > after, 1500, j)) { fail(label, "screen not updating"); return; }
+        if (!inBattle()) {
+            pill(label + " - waiting for a battle", GlowView.WAIT, 2000);
+            if (!waitFor(this::inBattle, 4000, j)) { fail(label, "no battle on screen"); return; }
+        }
+        // which slot
+        int slot = -1;
+        String card = a.card;
+        if (a.slot != null) { slot = a.slot; card = hand[slot]; }
+        else {
+            final String want = a.card;
+            for (int i = 0; i < 4; i++) if (want.equals(hand[i])) slot = i;
+            if (slot < 0) { fail(label, "not in hand (say \"card 1-4\")"); return; }
+        }
+        // elixir
+        int cost = card == null ? 0 : cards.cost(card);
+        if (prefs.getBoolean("wait", true) && elixir + 0.15f < cost) {
+            acc.mode(GlowView.WAIT, 20000);
+            pill(String.format(Locale.US, "⏳ %s - elixir %.0f/%d", label, Math.floor(elixir), cost), GlowView.WAIT, 20000);
+            boolean ok = waitFor(() -> elixir + 0.15f >= cost, 20000, j);
+            acc.mode(GlowView.LISTEN, 0);
+            acc.pill("", GlowView.LISTEN, 0);
+            if (!ok) { if (j.gen == gen.get()) fail(label, "not enough elixir"); else uiLog(label + "  skipped (newer command)"); return; }
+            final String c2 = card;
+            final int s2 = slot;
+            if (a.card != null && !c2.equals(hand[s2])) {                      // the card moved while waiting
+                slot = -1;
+                for (int i = 0; i < 4; i++) if (c2.equals(hand[i])) slot = i;
+                if (slot < 0) { fail(label, "card left the hand"); return; }
+            }
+        }
+        // touch
+        int[] scr = acc.screenSize();
+        float[] tgt = vision.point(a.pos, card != null && cards.canGoAnywhere(card));
+        float sx = vision.slots[slot][0] * scr[0], sy = vision.slots[slot][1] * scr[1];
+        float tx = tgt[0] * scr[0], ty = tgt[1] * scr[1];
+        boolean ok = acc.deploy(sx, sy, tx, ty, prefs.getBoolean("drag", true));
+        deployT = SystemClock.uptimeMillis();
+        long ms = deployT - j.t0;
+        if (!ok) { fail(label, "the touch was cancelled"); return; }
+        lastPlay = a;
+        lats.add(ms);
+        long sum = 0, best = Long.MAX_VALUE;
+        for (long x : lats) { sum += x; best = Math.min(best, x); }
+        uiLog(String.format(Locale.US, "DEPLOYED %s  slot %d  %d ms  (avg %d, best %d, n=%d)", label, slot + 1, ms, sum / lats.size(), best, lats.size()));
+        acc.flash(GlowView.DONE);
+        acc.ring(tx, ty);
+        pill(String.format(Locale.US, "✓ %s · %d ms", label.toUpperCase(Locale.US), ms), GlowView.DONE, 2200);
+    }
+
+    /** Learn the 4 cards in hand right now under the given names (empty = skip). */
+    public String learn(String[] names) {
+        Vision.Frame f = frame();
+        if (f == null) return "no screen capture - press START first";
+        StringBuilder b = new StringBuilder();
+        try {
+            for (int i = 0; i < 4; i++) {
+                String n = names[i] == null ? "" : names[i].trim().toLowerCase(Locale.US);
+                if (n.isEmpty()) continue;
+                if (!cards.map.containsKey(n)) { b.append("unknown card: ").append(n).append("; "); continue; }
+                vision.learn(this, f, i, n);
+                b.append("slot ").append(i + 1).append(" = ").append(n).append("; ");
+            }
+            if (voice != null) voice.setGrammar(grammar());
+        } catch (Exception e) { return "learn failed: " + e; }
+        return b.length() == 0 ? "nothing to learn" : b + "deck: " + String.join(", ", vision.deck());
+    }
+
+    static void start(Context c, int code, Intent data) {
+        Intent i = new Intent(c, ControlService.class).putExtra(EXTRA_CODE, code).putExtra(EXTRA_DATA, data);
+        c.startForegroundService(i);
+    }
+}

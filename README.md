@@ -6,6 +6,26 @@
 
 **Try it in the browser:** [keishore206.github.io/cr-voice-controller](https://keishore206.github.io/cr-voice-controller/) ([auto demo](https://keishore206.github.io/cr-voice-controller/?auto=1)) · or deploy your own copy: [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/keishore206/cr-voice-controller)
 
+## Phone app (`android/`): no laptop needed
+The whole controller runs **on the phone**: you speak, the card is dragged from your hand to the spot, and a **neon border glows around the screen** while you talk and flashes when the card lands.
+```
+phone mic ─► Vosk offline speech (grammar = your deck's words + places) ─► same command parser (Java port)
+screen capture (540 px, ~6 fps) ─► hand cards (template matching) + elixir (pixel colour)
+Accessibility service ─► drag the card from its slot to the spot  +  glowing border overlay on top of the game
+```
+| Glow | When |
+|---|---|
+| Cyan / violet border with a light running around the edge | you are speaking (follows your voice) |
+| Bright flash, a ring sweeping inward, a ripple where the card landed | card deployed (with the reaction time) |
+| Amber pulse | waiting for elixir |
+| Red flash | not understood / card not in hand |
+
+- **Build:** `python android/prepare_assets.py` (copies your calibration + learned cards, downloads the 40 MB speech model), then build `android/` with Android Studio or `gradle assembleDebug`. Output: `android/app/build/outputs/apk/debug/app-debug.apk`.
+- **Install:** `android\install.bat` with the phone on USB, or copy the APK to the phone and open it.
+- **On the phone:** 1) Accessibility → *CR Voice controller* → ON (Android 13+: App info → ⋮ → *Allow restricted settings* first), 2) allow the microphone, 3) **START** → allow screen recording (*Entire screen*). The app then opens Clash Royale. Say "giant right bridge".
+- Tests on the laptop: the Java parser matches `parser.py` on 40/40 phrases; the Java hand reader matches the Python one on 8 real battle screenshots (scores 0.96 to 0.99, ~40 ms per frame); the grammar recognizer got 15/15 spoken commands right.
+- New deck: in the app, type the 4 cards in your hand and press **LEARN** during a battle.
+
 ## Web demo (`web/`)
 The same command-center UI and the same command parser, running in a browser with a **simulated arena** in place of the phone (no game assets). Tap **"Tap to talk"** and say a command (Chrome or Edge), type one, or press **▶ Auto demo**.
 - `web/parser.js` is a line-for-line port of `parser.py`; `web/cards.js` and `web/index.html` are generated from `cards.py` and `ui/neon.html` by `python web/build.py`, so the web and desktop versions stay in sync.
