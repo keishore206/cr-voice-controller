@@ -1,0 +1,451 @@
+/*
+ * Web demo backend: stands in for the desktop app's Python API (neon_ui.Api) so the same neon UI runs in a browser.
+ *   voice   : browser speech recognition (Chrome / Edge) - interim words show live, final text is parsed
+ *   parser  : parser.js (port of parser.py)  ->  actions
+ *   arena   : a simulated training arena drawn where the phone mirror sits on the desktop
+ * The desktop app reads a real phone screen and taps it; here elixir, hand and deploys are simulated.
+ */
+"use strict";
+(function () {
+  const P = () => window.CRParser;
+  const GITHUB = "https://github.com/keishore206/cr-voice-controller";
+  const DECK = ["giant", "musketeer", "archers", "knight", "mini pekka", "fireball", "arrows", "minions"];
+  const DEV = [1080, 2340];
+  const now = () => performance.now();
+  const title = s => s.replace(/\b\w/g, c => c.toUpperCase());
+  const $ = id => document.getElementById(id);
+
+  /* ---------------- game state ---------------- */
+  const ev = [];
+  let el = 5, wait = true, hand = [], queue = [], lastPlay = null, pending = null, micLvl = 0, renderMs = 0;
+  const lats = [];
+  function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+  function newDeck() { const d = shuffle(DECK.slice()); hand = d.slice(0, 4); queue = d.slice(4); }
+  newDeck();
+
+  /* ---------------- commands ---------------- */
+  function send(text, tHeard) {
+    const t0 = tHeard || now();
+    const a0 = now(), acts = P().parse(text, DECK), pms = (now() - a0).toFixed(1);
+    ev.push({ t: "heard", text, desc: P().describe(acts), pms, ok: acts.length > 0 });
+    for (const a of acts) run(a, t0);
+  }
+  function run(a, t0) {
+    if (a.kind === "cancel") {
+      if (pending) { ev.push({ t: "act", label: `${pending.card} -> ${pending.pos}`, status: "skipped" }); pending = null; }
+      ev.push({ t: "log", text: "cancelled" });
+      return;
+    }
+    if (a.kind === "repeat") { if (lastPlay) run(Object.assign({}, lastPlay), t0); return; }
+    if (a.kind === "cycle") {
+      const c = hand.slice().sort((x, y) => P().cost(x) - P().cost(y))[0];
+      return run({ kind: "play", card: c, pos: "behind king" }, t0);
+    }
+    const card = a.card || hand[a.slot];
+    const label = `${card || "card " + (a.slot + 1)} -> ${a.pos}`;
+    if (!card || !hand.includes(card)) { ev.push({ t: "act", label, status: "NOT IN HAND", slot: -1 }); return; }
+    if (pending) ev.push({ t: "act", label: `${pending.card} -> ${pending.pos}`, status: "skipped" });
+    pending = { card, pos: a.pos, t0, label };
+    lastPlay = { kind: "play", card, pos: a.pos };
+    tryDeploy();
+  }
+  function tryDeploy() {
+    if (!pending) return;
+    const cost = P().cost(pending.card);
+    const i = hand.indexOf(pending.card);
+    if (i < 0) { ev.push({ t: "act", label: pending.label, status: "NOT IN HAND", slot: -1 }); pending = null; return; }
+    if (el + 1e-6 < cost) {
+      if (!wait) { ev.push({ t: "act", label: pending.label, status: "not enough elixir", slot: -1 }); ev.push({ t: "log", text: "not enough elixir (wait for elixir is off)" }); pending = null; return; }
+      if (!pending.waiting) { pending.waiting = true; }
+      const k = `${Math.floor(el)}/${cost}`;
+      if (pending.k !== k) { pending.k = k; ev.push({ t: "act", label: pending.label, status: `waiting elixir ${k}` }); }
+      return;
+    }
+    el -= cost;
+    const ms = Math.max(1, Math.round(now() - pending.t0));
+    spawn(pending.card, pending.pos);
+    hand[i] = queue.shift(); queue.push(pending.card);
+    lats.push(ms);
+    ev.push({ t: "act", label: pending.label, status: `DEPLOYED  slot ${i + 1}  ${ms} ms (sim)`, slot: i });
+    pending = null;
+  }
+
+  /* ---------------- arena (normalised to the phone screen: x 0..1, y 0..1) ---------------- */
+  const CAL = { lb: [.235, .425], rb: [.765, .425], K: [.5, .735], LT: [.235, .635], RT: [.765, .635] };
+  function point(key, card) {           // same rules as vision.Vision.point on the real phone
+    const { lb, rb, K, LT, RT } = CAL;
+    const river = (lb[1] + rb[1]) / 2, tower = (LT[1] + RT[1]) / 2, span = tower - river;
+    const cx = K[0], lx = (LT[0] + lb[0]) / 2, rx = (RT[0] + rb[0]) / 2, mirror = y => 2 * river - y;
+    const spell = card != null && P().canGoAnywhere(card);
+    const T = {
+      "left bridge": [lb[0], spell ? river : river + .27 * span], "right bridge": [rb[0], spell ? river : river + .27 * span],
+      "middle": [cx, river + .45 * span], "left": [lx, river + .55 * span], "right": [rx, river + .55 * span],
+      "left tower": [lx, tower - .28 * span], "right tower": [rx, tower - .28 * span],
+      "behind left tower": [lx, tower + .3 * span], "behind right tower": [rx, tower + .3 * span],
+      "back left": [lx + .35 * (cx - lx), K[1]], "back right": [rx + .35 * (cx - rx), K[1]],
+      "behind king": [cx, K[1] + .38 * span], "front king": [cx, K[1] - .35 * span], "king": [cx, K[1]],
+      "enemy left tower": [lx, mirror(tower)], "enemy right tower": [rx, mirror(tower)], "enemy king": [cx, mirror(K[1])],
+      "enemy left": [lx, mirror(river + .4 * span)], "enemy right": [rx, mirror(river + .4 * span)],
+      "enemy middle": [cx, mirror(river + .45 * span)],
+    };
+    let [x, y] = T[key] || T.middle;
+    if (!spell && y < river + .25 * span) { x = x < cx ? lb[0] : x > cx ? rb[0] : cx; y = river + .27 * span; }
+    return [x, y];
+  }
+  const RIVER = .425;
+  let towers, units, fx, shots, crowns, banner;
+  function resetArena() {
+    towers = [
+      { id: "eL", x: .235, y: .215, r: .055, hp: 1400, max: 1400, enemy: true },
+      { id: "eR", x: .765, y: .215, r: .055, hp: 1400, max: 1400, enemy: true },
+      { id: "eK", x: .5, y: .115, r: .075, hp: 2400, max: 2400, enemy: true, king: true },
+      { id: "pL", x: .235, y: .635, r: .055, hp: 1400, max: 1400 },
+      { id: "pR", x: .765, y: .635, r: .055, hp: 1400, max: 1400 },
+      { id: "pK", x: .5, y: .735, r: .075, hp: 2400, max: 2400, king: true },
+    ];
+    units = []; fx = []; shots = []; crowns = 0; banner = null;
+  }
+  resetArena();
+  const COUNT = { archers: 2, minions: 3, goblins: 3, skeletons: 3, "skeleton army": 9, barbarians: 4, "minion horde": 6, "spear goblins": 3,
+    guards: 3, bats: 5, "three musketeers": 3, "royal recruits": 6, "goblin gang": 5, "royal hogs": 4, "wall breakers": 2, rascals: 3,
+    "elite barbarians": 2, "goblin barrel": 3, graveyard: 6 };
+  const RANGED = /musket|archer|wizard|witch|princess|dart|hunter|executioner|bowler|firecracker|magic|spear|minion|dragon|baby|zappies|sparky|flying|electro|queen|phoenix/;
+  const SPELL_R = { arrows: .17, fireball: .09, zap: .08, "the log": .09, rocket: .07, lightning: .1, poison: .12, freeze: .1,
+    tornado: .11, earthquake: .12, "giant snowball": .08, "barbarian barrel": .08, "royal delivery": .08, rage: .1, clone: .1, void: .08 };
+  const SPELL_DMG = c => 160 + P().cost(c) * 110;
+  function abbr(c) { const w = c.split(" "); return (w.length > 1 ? w[0][0] + w[1][0] : c.slice(0, 2)).toUpperCase(); }
+
+  function spawn(card, pos) {
+    const [x, y] = point(pos, card), t = now() / 1000, type = P().ctype(card), cost = P().cost(card);
+    fx.push({ k: "tap", x, y, t });
+    if (type === "S" && !/barrel|graveyard/.test(card)) {
+      const r = SPELL_R[card] || .09;
+      fx.push({ k: "spell", x, y, r, t, card });
+      setTimeout(() => {
+        for (const tw of towers) if (tw.enemy && tw.hp > 0 && Math.hypot(tw.x - x, (tw.y - y) * 2.17) < r + tw.r * .6) hit(tw, SPELL_DMG(card));
+      }, 380);
+      return;
+    }
+    const n = COUNT[card] || 1;
+    for (let k = 0; k < n; k++) {
+      const a = k / n * Math.PI * 2, d = n > 1 ? .03 + .006 * n : 0;
+      units.push({ card, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d * .46, hp: (220 + cost * 170) / Math.sqrt(n), dps: (60 + cost * 22) / Math.sqrt(n),
+        sp: card === "giant" || card === "golem" ? .045 : /hog|ram|prince|bats|minion|spirit|breaker/.test(card) ? .11 : .07,
+        range: RANGED.test(card) ? .14 : .045, building: type === "B", born: t, label: abbr(card), r: n > 3 ? .018 : .026 });
+    }
+  }
+  function hit(tw, dmg) {
+    if (tw.hp <= 0) return;
+    tw.hp = Math.max(0, tw.hp - dmg);
+    fx.push({ k: "dmg", x: tw.x, y: tw.y - tw.r * .5, n: Math.round(dmg), t: now() / 1000 });
+    if (tw.hp === 0) {
+      crowns++; fx.push({ k: "boom", x: tw.x, y: tw.y, t: now() / 1000 });
+      if (tw.king) { towers.filter(o => o.enemy).forEach(o => o.hp = 0); crowns = 3; banner = { text: "3 CROWNS!", t: now() / 1000 }; setTimeout(resetArena, 4500); }
+    }
+  }
+  function targetFor(u) {
+    const lane = u.x < .5 ? "eL" : "eR";
+    const side = towers.find(o => o.id === lane);
+    return side.hp > 0 ? side : towers.find(o => o.id === "eK");
+  }
+  function step(dt, t) {
+    el = Math.min(10, el + dt / 1.4);                 // double elixir, so a demo keeps moving
+    tryDeploy();
+    for (const u of units) {
+      if (u.building) { u.hp -= dt * 30; continue; }
+      const tg = targetFor(u);
+      if (!tg || tg.hp <= 0) continue;
+      const dx = tg.x - u.x, dy = (tg.y - u.y) * 2.17, d = Math.hypot(dx, dy) - tg.r * .55;
+      if (d > u.range) {
+        let gx = tg.x, gy = tg.y;
+        const bridgeX = u.x < .5 ? .235 : .765;
+        if (u.y > RIVER + .012 && Math.abs(u.x - bridgeX) > .02 && !/minion|bats|dragon|balloon|hound|flying|phoenix/.test(u.card)) { gx = bridgeX; gy = RIVER; }
+        const vx = gx - u.x, vy = (gy - u.y) * 2.17, m = Math.hypot(vx, vy) || 1;
+        u.x += vx / m * u.sp * dt; u.y += vy / m * u.sp * dt / 2.17;
+      } else {
+        u.cd = (u.cd || 0) - dt;
+        if (u.cd <= 0) { u.cd = .8; hit(tg, u.dps * .8); if (u.range > .05) shots.push({ x: u.x, y: u.y, tx: tg.x, ty: tg.y, t, friend: true }); }
+      }
+    }
+    for (const tw of towers) {                        // towers shoot units in range
+      if (tw.hp <= 0) continue;
+      tw.cd = (tw.cd || 0) - dt;
+      if (tw.cd > 0) continue;
+      const foe = units.find(u => !u.building && (tw.enemy ? u.y < RIVER + .2 : false) && Math.hypot(u.x - tw.x, (u.y - tw.y) * 2.17) < .32);
+      if (foe) { tw.cd = .9; foe.hp -= tw.king ? 120 : 95; shots.push({ x: tw.x, y: tw.y - tw.r * .3, tx: foe.x, ty: foe.y, t }); }
+    }
+    for (let i = units.length - 1; i >= 0; i--) if (units[i].hp <= 0 || t - units[i].born > 40) { fx.push({ k: "poof", x: units[i].x, y: units[i].y, t }); units.splice(i, 1); }
+  }
+
+  /* ---------------- arena drawing ---------------- */
+  const cv = document.createElement("canvas"), c = cv.getContext("2d");
+  Object.assign(cv.style, { position: "absolute", zIndex: 2, borderRadius: "14px" });
+  let AW = 0, AH = 0, ADPR = 1;
+  function rrect(x, y, w, h, r) { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h); }
+  function draw(t) {
+    const W = AW, H = AH; if (!W) return;
+    const X = v => v * W, Y = v => v * H;
+    c.setTransform(ADPR, 0, 0, ADPR, 0, 0);
+    // backdrop + field
+    c.fillStyle = "#070a1c"; c.fillRect(0, 0, W, H);
+    const fy0 = Y(.05), fy1 = Y(.835);
+    let g = c.createLinearGradient(0, fy0, 0, fy1);
+    g.addColorStop(0, "#2a1640"); g.addColorStop(.42, "#14324a"); g.addColorStop(.58, "#10364a"); g.addColorStop(1, "#1b2a55");
+    c.fillStyle = g; rrect(X(.03), fy0, X(.94), fy1 - fy0, 10); c.fill();
+    c.save(); rrect(X(.03), fy0, X(.94), fy1 - fy0, 10); c.clip();
+    const tile = W / 18; c.fillStyle = "rgba(255,255,255,.035)";
+    for (let yy = fy0, r = 0; yy < fy1; yy += tile, r++) for (let xx = X(.03) + (r % 2) * tile; xx < X(.97); xx += tile * 2) c.fillRect(xx, yy, tile, tile);
+    // lanes
+    c.strokeStyle = "rgba(160,180,255,.08)"; c.lineWidth = W * .07; c.lineCap = "round";
+    for (const lx of [.235, .765]) { c.beginPath(); c.moveTo(X(lx), Y(.12)); c.lineTo(X(lx), Y(.74)); c.stroke(); }
+    // river
+    const ry = Y(RIVER), rh = H * .024;
+    g = c.createLinearGradient(0, ry - rh, 0, ry + rh); g.addColorStop(0, "#1fa8ff"); g.addColorStop(.5, "#5ef0ff"); g.addColorStop(1, "#1f7dff");
+    c.fillStyle = g; c.fillRect(0, ry - rh, W, rh * 2);
+    c.strokeStyle = "rgba(255,255,255,.35)"; c.lineWidth = 1;
+    for (let k = 0; k < 3; k++) { c.beginPath(); for (let xx = 0; xx <= W; xx += 6) { const yy = ry + (k - 1) * rh * .55 + Math.sin(xx * .05 + t * 2 + k) * 1.5; xx ? c.lineTo(xx, yy) : c.moveTo(xx, yy); } c.stroke(); }
+    c.shadowColor = "#3fe3ff"; c.shadowBlur = 18; c.fillStyle = "rgba(63,227,255,.15)"; c.fillRect(0, ry - rh, W, rh * 2); c.shadowBlur = 0;
+    // bridges
+    for (const bx of [.235, .765]) {
+      c.fillStyle = "#6b5a8e"; rrect(X(bx) - W * .065, ry - rh * 1.6, W * .13, rh * 3.2, 4); c.fill();
+      c.fillStyle = "rgba(255,255,255,.18)"; for (let k = -2; k <= 2; k++) c.fillRect(X(bx) + k * W * .024 - 1, ry - rh * 1.5, 2, rh * 3);
+    }
+    c.restore();
+    // towers
+    for (const tw of towers) {
+      const x = X(tw.x), y = Y(tw.y), s = tw.r * W, col = tw.enemy ? [255, 84, 112] : [80, 150, 255];
+      if (tw.hp <= 0) { c.fillStyle = "rgba(90,90,120,.7)"; rrect(x - s * .7, y - s * .35, s * 1.4, s * .7, 5); c.fill(); continue; }
+      c.shadowColor = `rgb(${col})`; c.shadowBlur = 14;
+      c.fillStyle = `rgba(${col},.25)`; rrect(x - s, y - s * .8, s * 2, s * 1.6, s * .3); c.fill(); c.shadowBlur = 0;
+      c.strokeStyle = `rgb(${col})`; c.lineWidth = 2; c.stroke();
+      c.fillStyle = "#151a3a"; c.beginPath(); c.arc(x, y, s * .52, 0, 7); c.fill();
+      c.strokeStyle = `rgba(${col},.9)`; c.lineWidth = 2; c.stroke();
+      if (tw.king) { c.fillStyle = "#ffd23f"; c.beginPath(); c.moveTo(x - s * .3, y + s * .12); c.lineTo(x - s * .3, y - s * .14); c.lineTo(x - s * .15, y - s * .02); c.lineTo(x, y - s * .2); c.lineTo(x + s * .15, y - s * .02); c.lineTo(x + s * .3, y - s * .14); c.lineTo(x + s * .3, y + s * .12); c.fill(); }
+      else { c.fillStyle = `rgb(${col})`; c.beginPath(); c.arc(x, y, s * .2, 0, 7); c.fill(); }
+      const bw = s * 1.8, by = tw.enemy ? y - s * 1.15 : y + s * .95;
+      c.fillStyle = "rgba(0,0,0,.55)"; c.fillRect(x - bw / 2, by, bw, 5);
+      c.fillStyle = tw.enemy ? "#ff5470" : "#4fa0ff"; c.fillRect(x - bw / 2, by, bw * tw.hp / tw.max, 5);
+    }
+    // units
+    for (const u of units) {
+      const x = X(u.x), y = Y(u.y), r = u.r * W;
+      c.fillStyle = "rgba(0,0,0,.35)"; c.beginPath(); c.ellipse(x, y + r * .9, r, r * .4, 0, 0, 7); c.fill();
+      c.shadowColor = "#4fa0ff"; c.shadowBlur = 10;
+      c.fillStyle = u.building ? "#56607e" : "#2f6bff"; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.shadowBlur = 0;
+      c.strokeStyle = "#bcd4ff"; c.lineWidth = 1.5; c.stroke();
+      if (r > W * .02) { c.fillStyle = "#fff"; c.font = `700 ${r * .85}px Segoe UI, sans-serif`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(u.label, x, y + 1); }
+    }
+    // shots
+    const tt = t;
+    for (let i = shots.length - 1; i >= 0; i--) {
+      const s = shots[i], k = (tt - s.t) / .3; if (k > 1) { shots.splice(i, 1); continue; }
+      c.fillStyle = s.friend ? "#9fd0ff" : "#ff8aa0"; c.beginPath(); c.arc(X(s.x + (s.tx - s.x) * k), Y(s.y + (s.ty - s.y) * k), 2.2, 0, 7); c.fill();
+    }
+    // effects
+    for (let i = fx.length - 1; i >= 0; i--) {
+      const f = fx[i], age = tt - f.t, x = X(f.x), y = Y(f.y);
+      if (f.k === "tap") {
+        if (age > .7) { fx.splice(i, 1); continue; }
+        const k = age / .7; c.strokeStyle = `rgba(255,255,255,${1 - k})`; c.lineWidth = 2.5;
+        c.beginPath(); c.arc(x, y, 6 + k * 26, 0, 7); c.stroke();
+        c.fillStyle = `rgba(63,227,255,${.6 * (1 - k)})`; c.beginPath(); c.arc(x, y, 7, 0, 7); c.fill();
+      } else if (f.k === "spell") {
+        if (age > 1) { fx.splice(i, 1); continue; }
+        const fly = Math.min(1, age / .38), R = f.r * W;
+        if (fly < 1) { const sx = X(.5), sy = Y(.8); c.fillStyle = "#ffb347"; c.beginPath(); c.arc(sx + (x - sx) * fly, sy + (y - sy) * fly, 5, 0, 7); c.fill(); }
+        else { const k = (age - .38) / .62; c.fillStyle = `rgba(255,170,60,${.45 * (1 - k)})`; c.beginPath(); c.ellipse(x, y, R * (.6 + .4 * k), R * (.6 + .4 * k) * .62, 0, 0, 7); c.fill();
+          c.strokeStyle = `rgba(255,230,150,${1 - k})`; c.lineWidth = 3; c.stroke(); }
+      } else if (f.k === "dmg") {
+        if (age > .9) { fx.splice(i, 1); continue; }
+        c.fillStyle = `rgba(255,230,120,${1 - age / .9})`; c.font = `700 ${W * .038}px Segoe UI, sans-serif`; c.textAlign = "center"; c.fillText("-" + f.n, x, y - age * 30);
+      } else if (f.k === "poof" || f.k === "boom") {
+        const L = f.k === "boom" ? 1.2 : .4; if (age > L) { fx.splice(i, 1); continue; }
+        const k = age / L; c.fillStyle = `rgba(255,${f.k === "boom" ? 160 : 255},${f.k === "boom" ? 80 : 255},${.5 * (1 - k)})`;
+        c.beginPath(); c.arc(x, y, (f.k === "boom" ? W * .14 : W * .03) * (.4 + k), 0, 7); c.fill();
+      }
+    }
+    // top strip
+    c.fillStyle = "rgba(255,255,255,.75)"; c.font = `600 ${W * .036}px Segoe UI, sans-serif`; c.textAlign = "left"; c.textBaseline = "middle";
+    c.fillText("TRAINING ARENA · SIMULATED · 2× ELIXIR", X(.04), Y(.026));
+    c.textAlign = "right"; c.fillStyle = "#ffd23f"; c.fillText("♛ " + Math.min(3, crowns), X(.96), Y(.026));
+    // card bar
+    const by = Y(.84); g = c.createLinearGradient(0, by, 0, H); g.addColorStop(0, "#1a1f4d"); g.addColorStop(1, "#0c0f2b");
+    c.fillStyle = g; c.fillRect(0, by, W, H - by);
+    const cw = W * .18, ch = H * .1, gap = W * .013, x0 = W * .2;
+    c.fillStyle = "rgba(255,255,255,.55)"; c.font = `600 ${W * .03}px Segoe UI, sans-serif`; c.textAlign = "center"; c.textBaseline = "middle";
+    c.fillText("NEXT", W * .1, by + H * .016);
+    drawCard(queue[0], W * .04, by + H * .03, W * .12, H * .07, true);
+    hand.forEach((h, i) => drawCard(h, x0 + i * (cw + gap), by + H * .008, cw, ch, false, i));
+    const ey = H * .962, ex = W * .2, ew = W * .76;
+    const eh = H * .022;
+    c.fillStyle = "rgba(0,0,0,.5)"; rrect(ex, ey, ew, eh, 6); c.fill();
+    g = c.createLinearGradient(0, ey, 0, ey + eh); g.addColorStop(0, "#f07bff"); g.addColorStop(1, "#a42ae6");
+    c.fillStyle = g; rrect(ex, ey, Math.max(1, ew * el / 10), eh, 6); c.fill();
+    c.strokeStyle = "rgba(0,0,0,.45)"; c.lineWidth = 1; for (let k = 1; k < 10; k++) { c.beginPath(); c.moveTo(ex + ew * k / 10, ey); c.lineTo(ex + ew * k / 10, ey + eh); c.stroke(); }
+    c.fillStyle = "#e35bff"; c.beginPath(); c.arc(W * .1, ey + eh / 2, W * .045, 0, 7); c.fill();
+    c.fillStyle = "#fff"; c.font = `700 ${W * .045}px Segoe UI, sans-serif`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(Math.floor(el), W * .1, ey + eh / 2 + 1);
+    if (banner) {
+      const k = Math.min(1, (tt - banner.t) * 3);
+      c.fillStyle = `rgba(4,5,13,${.55 * k})`; c.fillRect(0, Y(.33), W, Y(.18));
+      c.fillStyle = `rgba(255,210,63,${k})`; c.font = `800 ${W * .11}px Segoe UI, sans-serif`; c.fillText(banner.text, W / 2, Y(.42));
+    }
+  }
+  function drawCard(name, x, y, w, h, small, i) {
+    if (!name) return;
+    const cost = P().cost(name), type = P().ctype(name), ok = el + 1e-6 >= cost;
+    const col = type === "S" ? ["#ff9a3c", "#a8461b"] : type === "B" ? ["#8b95b8", "#465074"] : ["#5b8dff", "#3a2fb0"];
+    const g = c.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, col[0]); g.addColorStop(1, col[1]);
+    c.globalAlpha = ok || small ? 1 : .45;
+    c.fillStyle = g; rrect(x, y, w, h, 8); c.fill();
+    c.strokeStyle = "rgba(255,255,255,.5)"; c.lineWidth = 1.5; c.stroke();
+    c.fillStyle = "#fff"; c.textAlign = "center"; c.textBaseline = "middle";
+    c.font = `800 ${w * (small ? .3 : .3)}px Segoe UI, sans-serif`; c.fillText(abbr(name), x + w / 2, y + h * .4);
+    if (!small) {
+      c.font = `600 ${w * .13}px Segoe UI, sans-serif`;
+      const nm = title(name); c.fillText(nm.length > 11 ? nm.slice(0, 10) + "…" : nm, x + w / 2, y + h * .76);
+      c.fillStyle = "#e35bff"; c.beginPath(); c.arc(x + w * .16, y + w * .16, w * .14, 0, 7); c.fill();
+      c.fillStyle = "#fff"; c.font = `800 ${w * .16}px Segoe UI, sans-serif`; c.fillText(cost, x + w * .16, y + w * .17);
+      c.fillStyle = "rgba(255,255,255,.6)"; c.font = `600 ${w * .1}px Segoe UI, sans-serif`; c.fillText(i + 1, x + w * .88, y + h * .12);
+    }
+    c.globalAlpha = 1;
+  }
+  let last = now() / 1000;
+  function loop() {
+    requestAnimationFrame(loop);
+    const t = now() / 1000; if (t - last < 1 / 40) return;
+    const dt = Math.min(.1, t - last); last = t;
+    step(dt, t);
+    const a = now(); draw(t); renderMs = renderMs * .9 + (now() - a) * .1;
+  }
+
+  /* ---------------- voice: browser speech recognition + mic level ---------------- */
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, voiceOn = false, speaking = false;
+  function chip() {
+    const nf = $("nf"); if (!nf) return;
+    nf.classList.toggle("on", voiceOn); nf.classList.toggle("voice", voiceOn && speaking);
+    nf.classList.toggle("cta", !voiceOn);
+    nf.lastChild.innerHTML = !SR ? "Voice needs Chrome / Edge · type below" : voiceOn ? `Mic on${speaking ? " · <b>voice</b>" : " · listening"}` : "<b>Tap to talk</b> · start mic";
+  }
+  async function startLevel() {
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({ audio: { noiseSuppression: true, echoCancellation: true, autoGainControl: true } });
+      const ac = new (window.AudioContext || window.webkitAudioContext)(), an = ac.createAnalyser();
+      an.fftSize = 512; ac.createMediaStreamSource(st).connect(an);
+      const buf = new Float32Array(an.fftSize);
+      setInterval(() => { an.getFloatTimeDomainData(buf); let s = 0; for (const v of buf) s += v * v; micLvl = Math.min(100, Math.sqrt(s / buf.length) * 600); }, 50);
+    } catch (e) { /* level meter is optional */ }
+  }
+  function bestAlt(r) {                       // first alternative that parses to a command
+    for (let k = 0; k < r.length; k++) if (P().parse(r[k].transcript, DECK).length) return r[k].transcript.trim();
+    return r[0].transcript.trim();
+  }
+  function startVoice() {
+    if (!SR) { ev.push({ t: "log", text: "this browser has no speech recognition - use Chrome or Edge, or type commands" }); chip(); return; }
+    if (voiceOn) { voiceOn = false; try { rec.stop(); } catch (e) { } chip(); return; }
+    rec = new SR(); rec.lang = "en-US"; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 4;
+    rec.onresult = e => {
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) send(bestAlt(r), now());
+        else if (r[0].transcript.trim()) ev.push({ t: "partial", text: r[0].transcript.trim() });
+      }
+    };
+    rec.onspeechstart = () => { speaking = true; chip(); };
+    rec.onspeechend = () => { speaking = false; chip(); };
+    rec.onerror = e => {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") { voiceOn = false; ev.push({ t: "partial", text: "⚠ microphone blocked - allow it in the address bar, or type commands" }); }
+      else if (e.error === "no-speech") { /* restarts below */ }
+      else ev.push({ t: "log", text: "speech: " + e.error });
+      chip();
+    };
+    rec.onend = () => { speaking = false; if (voiceOn) setTimeout(() => { try { rec.start(); } catch (e) { } }, 150); chip(); };
+    try { rec.start(); voiceOn = true; } catch (e) { voiceOn = false; }
+    if (voiceOn && !micLvl) startLevel();
+    chip();
+  }
+
+  /* ---------------- auto demo ---------------- */
+  // spoken-style lines for whatever is in hand right now (a scripted list would ask for cards that cycled out)
+  const SAY = {
+    giant: ["giant right bridge", "giant left bridge"], musketeer: ["musketeer behind the king", "musketeer right tower"],
+    archers: ["archers left bridge", "archers in the middle"], knight: ["knight in the middle", "knight right bridge"],
+    "mini pekka": ["mini pekka left bridge", "mini on the right"], fireball: ["fireball their right tower", "fireball the left tower"],
+    arrows: ["arrows on their left tower", "arrows enemy king"], minions: ["minions right bridge", "minions left bridge"],
+  };
+  let autoT = null, autoI = 0;
+  function nextLine() {
+    const troop = hand.findIndex(h => P().ctype(h) === "T");
+    if (troop >= 0 && Math.random() < .12) return `card ${["one", "two", "three", "four"][troop]} behind the king`;
+    const c = hand.slice().sort((a, b) => P().cost(a) - P().cost(b) + (Math.random() - .5) * 3)[0];
+    return SAY[c][autoI++ % 2];
+  }
+  function autoDemo(btn) {
+    if (autoT) { clearInterval(autoT); autoT = null; btn.textContent = "▶ Auto demo"; return; }
+    btn.textContent = "■ Stop demo";
+    const say = () => {
+      const s = nextLine(), words = s.split(" ");
+      words.forEach((_, k) => setTimeout(() => ev.push({ t: "partial", text: words.slice(0, k + 1).join(" ") }), k * 140));
+      setTimeout(() => send(s, now()), words.length * 140 + 120);
+    };
+    say(); autoT = setInterval(say, 4200);
+  }
+
+  /* ---------------- page tweaks for the web ---------------- */
+  function decorate() {
+    const st = document.createElement("style");
+    st.textContent = `#bmin,#bx{display:none}
+      #win{gap:.6em;align-items:center}
+      #win .wb{width:auto;height:2.2em;padding:0 1em;border-radius:1.1em;border:1px solid rgba(110,130,255,.4);background:rgba(12,14,40,.8);
+        color:#c9d4ff;font:inherit;font-size:.9em;cursor:pointer;display:flex;align-items:center;gap:.4em;text-decoration:none;white-space:nowrap}
+      #win .wb:hover{background:rgba(70,80,170,.6);color:#fff}
+      #win .tag{font-size:.8em;color:var(--dim);white-space:nowrap}
+      #nf{cursor:pointer}
+      #nf.cta{border-color:#22e6a0;color:#d8ffef;animation:cta 1.6s ease-in-out infinite}
+      #nf.cta i{background:#22e6a0;box-shadow:0 0 .6em #22e6a0}
+      @keyframes cta{50%{box-shadow:0 0 1.2em rgba(34,230,160,.6)}}
+      #narrow{display:none;position:fixed;inset:auto 0 0 0;z-index:9;padding:.7em 1em;background:rgba(20,22,60,.95);color:#dfe5ff;font-size:13px;text-align:center}
+      @media (max-width:820px),(max-height:520px){#narrow{display:block}}`;
+    document.head.appendChild(st);
+    const win = $("win");
+    const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "Web demo · simulated arena · not affiliated with Supercell";
+    const demo = document.createElement("button"); demo.className = "wb"; demo.textContent = "▶ Auto demo"; demo.onclick = () => autoDemo(demo);
+    const gh = document.createElement("a"); gh.className = "wb"; gh.href = GITHUB; gh.target = "_blank"; gh.rel = "noopener";
+    gh.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.34c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.66 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>Desktop app';
+    win.prepend(tag, demo, gh);
+    if (new URLSearchParams(location.search).has("auto")) setTimeout(() => autoDemo(demo), 600);   // shareable ?auto link
+    $("nf").onclick = startVoice;
+    $("nf").title = "Browser speech recognition. The desktop app runs fully offline with an AI noise filter (DTLN + Silero VAD).";
+    const stats = $("stats"); stats.innerHTML = stats.innerHTML.replace("vision", "arena");
+    $("type").placeholder = "type a command + Enter";
+    $("mirrorhint").style.display = "none";
+    const n = document.createElement("div"); n.id = "narrow"; n.textContent = "Best on a laptop or desktop in Chrome or Edge (landscape).";
+    document.body.appendChild(n);
+    chip();
+  }
+
+  /* ---------------- API used by ui/neon.html ---------------- */
+  window.WEB_API = {
+    init() { decorate(); requestAnimationFrame(loop); return Promise.resolve({ dev: DEV, wait }); },
+    poll() {
+      const n = lats.length, l = lats;
+      return Promise.resolve({
+        ev: ev.splice(0, ev.length),
+        hand: hand.map(h => ({ name: title(h), cost: P().cost(h) })),
+        el, mic: Math.round(micLvl), vms: renderMs.toFixed(1), fresh: true, noise: null,
+        lat: n ? { last: l[n - 1], avg: Math.round(l.reduce((a, b) => a + b, 0) / n), best: Math.min(...l), n } : null,
+      });
+    },
+    send(text) { send(text, now()); return Promise.resolve(); },
+    set_wait(on) { wait = !!on; return Promise.resolve(); },
+    slot(x, y, w, h, dpr) {
+      if (!cv.parentNode) document.body.appendChild(cv);
+      ADPR = dpr || 1; AW = w; AH = h;
+      cv.width = Math.round(w * ADPR); cv.height = Math.round(h * ADPR);
+      Object.assign(cv.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
+      return Promise.resolve();
+    },
+    minimize() { return Promise.resolve(); },
+    close() { return Promise.resolve(); },
+  };
+})();
