@@ -57,6 +57,8 @@ for p, c in cards.all_phrases():
     words |= set(p.split())
 words |= set(" ".join(cards.SLOT_PHRASES).split()) | P.FILLER | P.POS_WORDS | P.SPECIAL_WORDS
 words |= {"then", "and", "after", "that", "also", "next", "their", "his"}
+# extra place words understood by the phone parser (CommandParser.java): "fireball the enemy centre tower", ...
+words |= {"enemies", "theirs", "opponents", "them", "rival", "attack", "towers", "central", "main", "mine", "mid"}
 try:
     import vosk
     vosk.SetLogLevel(-1)

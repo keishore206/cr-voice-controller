@@ -55,6 +55,15 @@ public final class CrAccessibility extends AccessibilityService {
         if (e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.getPackageName() == null) return;
         String p = e.getPackageName().toString();
         if (p.equals(getPackageName()) || p.startsWith("com.android.systemui") || p.equals("android")) return;
+        // only real app screens (activities) count - not toasts, keyboards, edge panels or popups
+        CharSequence cls = e.getClassName();
+        if (cls == null) return;
+        try {
+            getPackageManager().getActivityInfo(new android.content.ComponentName(p, cls.toString()), 0);
+        } catch (Exception notAnActivity) {
+            return;
+        }
+        if (!p.equals(fgPkg)) android.util.Log.d("CRVoice", "app in front: " + p);
         fgPkg = p;
     }
 

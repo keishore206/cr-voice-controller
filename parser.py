@@ -8,8 +8,14 @@ import cards
 SPLIT = re.compile(r"\b(?:then|and then|and|after that|also|next)\b|[,;.]")
 FILLER = {"drop", "play", "put", "place", "deploy", "send", "use", "cast", "throw", "in", "the",
           "on", "at", "to", "a", "of", "it", "please", "now", "go", "my", "our"}
-POS_WORDS = {"left", "right", "bridge", "middle", "center", "centre", "mid", "king", "tower",
-             "behind", "back", "front", "enemy", "their", "opponent", "opposite", "lane", "own"}
+ENEMY_WORDS = {"enemy", "enemies", "enemys", "their", "theirs", "opponent", "opponents", "opposite", "his",
+               "them", "rival", "attack"}                # "on their side / attack them"
+OWN_WORDS = {"my", "our", "own", "mine"}
+CENTRE_WORDS = {"middle", "center", "centre", "mid", "central", "main"}
+MODIFIER_WORDS = ENEMY_WORDS | OWN_WORDS                   # only qualify a place: "arrows to the enemy ..." is not finished
+POS_WORDS = {"left", "right", "bridge", "middle", "center", "centre", "mid", "central", "main", "king", "tower",
+             "towers", "behind", "back", "front", "lane", "enemy", "enemies", "enemys", "their", "theirs", "opponent",
+             "opponents", "opposite", "them", "rival", "attack", "own", "mine"}
 SPECIAL_WORDS = {"cancel", "stop", "clear", "again", "same", "repeat", "cycle"}
 
 
@@ -35,34 +41,53 @@ def find_card(seg, deck):
 
 
 def find_position(seg, card):
+    """Where to play. "enemy / their / opponent / attack" means their side of the arena:
+    spell + enemy (+ centre / middle) -> enemy king tower ("fireball enemy centre", "arrows to the enemy");
+    spell + enemy + left / right -> that enemy princess tower; "centre tower" / "main tower" -> the king tower;
+    troop + enemy -> as far forward as a troop may go (the bridge)."""
     w = set(seg.split())
     spell = card is not None and cards.can_go_anywhere(card)
-    own = bool(w & {"my", "our", "own"})
-    enemy = bool(w & {"enemy", "their", "opponent", "opposite", "his"})
+    own = bool(w & OWN_WORDS)
+    enemy = not own and bool(w & ENEMY_WORDS)
+    centre = bool(w & CENTRE_WORDS)
+    tower = bool(w & {"tower", "towers"})
     side = "left" if "left" in w else "right" if "right" in w else None
+    attack = enemy or (spell and not own)
 
     if "bridge" in w:
         return f"{side or 'left'} bridge"
     if w & {"behind", "back"}:
         if "king" in w:
             return "behind king"
-        if "tower" in w and side:
+        if tower and side:
             return f"behind {side} tower"
         return f"back {side}" if side else "behind king"
-    if "king" in w:
-        if enemy or (spell and not own):
-            return "enemy king"
-        return "front king"
-    if "tower" in w:
+    if "king" in w or (tower and side is None and centre):     # the centre tower is the king tower
+        return "enemy king" if attack else "front king"
+    if tower:
         side = side or "left"
-        if enemy or (spell and not own):
-            return f"enemy {side} tower"
-        return f"{side} tower"
+        return f"enemy {side} tower" if attack else f"{side} tower"
     if side:
-        return f"enemy {side}" if enemy else side
-    if w & {"middle", "center", "centre", "mid"}:
-        return "enemy middle" if enemy else "middle"
+        if not enemy:
+            return side
+        return f"enemy {side} tower" if spell else f"enemy {side}"
+    if enemy:
+        return "enemy king" if spell else "enemy middle"
     return "middle"
+
+
+def is_complete(text, deck=None, strict=False):
+    """A full command: a play with a place word (or cancel / repeat / cycle). strict: also not ending on a word that
+    only qualifies a place ("arrows to the enemy" -> keep listening for "middle")."""
+    acts = parse(text, deck)
+    if not acts:
+        return False
+    if acts[-1]["kind"] != "play":
+        return True
+    ws = re.split(r"[\s,;.]+", normalize(text).strip())
+    if strict and ws and (ws[-1] in MODIFIER_WORDS or ws[-1] in FILLER):
+        return False
+    return any(x in POS_WORDS for x in ws)
 
 
 def parse(text, deck=None):

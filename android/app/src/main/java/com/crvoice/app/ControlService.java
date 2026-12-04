@@ -78,6 +78,7 @@ public final class ControlService extends Service implements VoiceEngine.Listene
 
     // ---------- helpers for the UI ----------
     public static void uiLog(String s) {
+        android.util.Log.i("CRVoice", s);
         String line = String.format(Locale.US, "%tT  %s", System.currentTimeMillis(), s);
         MAIN.post(() -> { Ui u = ui; if (u != null) u.onLog(line); });
     }
@@ -164,7 +165,9 @@ public final class ControlService extends Service implements VoiceEngine.Listene
             File dir = unpackModel();
             uiLog("loading offline speech model…");
             model = new Model(dir.getAbsolutePath());
-            voice = new VoiceEngine(model, grammar(), this);
+            File dbg = new File(getFilesDir(), "dump_on");          // debug switch: save what the mic hears
+            VoiceEngine.useNoiseSuppressor = !new File(getFilesDir(), "ns_off").exists();
+            voice = new VoiceEngine(model, grammar(), this, dbg.exists() ? new File(getFilesDir(), "mic.pcm") : null);
             voice.start();
             uiLog("listening - say e.g. \"giant right bridge\"");
             pill("CR Voice listening · say a card + a place", GlowView.LISTEN, 2500);
@@ -219,11 +222,21 @@ public final class ControlService extends Service implements VoiceEngine.Listene
 
     @Override public void onLevel(float level, boolean v) { CrAccessibility a = acc(); if (a != null) a.level(level, v); }
 
-    @Override public boolean isComplete(String text) { return parser.complete(text, vision.deck()); }
+    @Override public boolean isComplete(String text) { return parser.complete(text, vision.deck(), true); }
 
     @Override public void onVoiceError(String msg) { uiLog("microphone/speech error: " + msg); }
 
-    @Override public void onFinal(String text, long tEnd) { submit(text, tEnd); }
+    @Override public void onFinal(String text, long tEnd) {
+        // voice must be a full command (card + place, a slot, or cancel/repeat): a lone card word from music or chatter is ignored
+        String lc = " " + text.toLowerCase(Locale.ROOT) + " ";
+        boolean loneRepeat = !lc.contains(" same ") && !lc.contains(" repeat ") && lc.contains(" again ");
+        if (!parser.complete(text, vision.deck()) || loneRepeat) {
+            uiLog("ignored (not a full command): \"" + text + "\"");
+            pill("“" + text + "” - say a card + a place", GlowView.LISTEN, 1200);
+            return;
+        }
+        submit(text, tEnd);
+    }
 
     /** Voice or typed command. */
     public void submit(String text, long t0) {
@@ -311,7 +324,7 @@ public final class ControlService extends Service implements VoiceEngine.Listene
         String label = (a.card != null ? a.card : "card " + (a.slot + 1)) + " → " + a.pos;
         CrAccessibility acc = acc();
         if (acc == null) { fail(label, "turn on CR Voice in Accessibility settings"); return; }
-        if (!waitFor(acc::gameInFront, 3000, j)) { fail(label, "Clash Royale is not on screen"); return; }
+        if (!waitFor(acc::gameInFront, 3000, j)) { fail(label, "Clash Royale is not on screen (" + acc.fgPkg + ")"); return; }
         if (grab == null) { fail(label, "screen capture is off - press START again"); return; }
         final long after = deployT + 280;          // the hand must be re-read after the last deploy
         if (!waitFor(() -> visionT > after, 1500, j)) { fail(label, "screen not updating"); return; }

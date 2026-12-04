@@ -9,6 +9,10 @@
 
     <queries>
         <package android:name="com.supercell.clashroyale" />
+        <!-- other launcher apps: lets the accessibility service tell which app screen is in front -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+        </intent>
     </queries>
 
     <application
@@ -32,6 +36,15 @@
             android:name=".ControlService"
             android:exported="false"
             android:foregroundServiceType="microphone|mediaProjection" />
+
+        <receiver
+            android:name=".DebugReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="com.crvoice.app.SAY" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".CrAccessibility"

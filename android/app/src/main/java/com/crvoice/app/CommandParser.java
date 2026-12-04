@@ -27,8 +27,20 @@ public final class CommandParser {
     static final Pattern SPLIT = Pattern.compile("\\b(?:then|and then|and|after that|also|next)\\b|[,;.]");
     static final Set<String> FILLER = new HashSet<>(Arrays.asList("drop", "play", "put", "place", "deploy", "send", "use",
             "cast", "throw", "in", "the", "on", "at", "to", "a", "of", "it", "please", "now", "go", "my", "our"));
+    /** Words that mean "on the enemy's side / attack them". */
+    static final Set<String> ENEMY_WORDS = new HashSet<>(Arrays.asList("enemy", "enemies", "enemys", "their", "theirs",
+            "opponent", "opponents", "opposite", "his", "them", "rival", "attack"));
+    static final Set<String> OWN_WORDS = new HashSet<>(Arrays.asList("my", "our", "own", "mine"));
+    static final Set<String> CENTRE_WORDS = new HashSet<>(Arrays.asList("middle", "center", "centre", "mid", "central", "main"));
+    /** Words that only qualify a place ("enemy ...", "my ..."): a command that ends on one of these is not finished yet. */
+    static final Set<String> MODIFIER_WORDS = new HashSet<>();
+    static {
+        MODIFIER_WORDS.addAll(ENEMY_WORDS);
+        MODIFIER_WORDS.addAll(OWN_WORDS);
+    }
     static final Set<String> POS_WORDS = new HashSet<>(Arrays.asList("left", "right", "bridge", "middle", "center", "centre",
-            "mid", "king", "tower", "behind", "back", "front", "enemy", "their", "opponent", "opposite", "lane", "own"));
+            "mid", "central", "main", "king", "tower", "towers", "behind", "back", "front", "lane", "enemy", "enemies",
+            "enemys", "their", "theirs", "opponent", "opponents", "opposite", "them", "rival", "attack", "own", "mine"));
     public static final List<String> COMMON_WORDS = Arrays.asList("then", "and", "after", "that", "also", "next", "their",
             "his", "cancel", "stop", "clear", "again", "same", "repeat", "cycle", "card", "slot", "first", "second", "third",
             "fourth", "one", "two", "three", "four");
@@ -94,25 +106,41 @@ public final class CommandParser {
         return bs >= 80 ? best : null;
     }
 
+    static boolean anyIn(Set<String> w, Set<String> xs) { for (String x : w) if (xs.contains(x)) return true; return false; }
+
+    /**
+     * Where to play. "enemy / their / opponent / attack" means their side of the arena:
+     *   spell + enemy (+ centre / middle)      -> enemy king tower   ("fireball enemy centre", "arrows to the enemy")
+     *   spell + enemy + left / right            -> that enemy princess tower ("fireball enemy left")
+     *   "centre tower" / "middle tower" / king  -> king tower (the enemy's for spells, unless "my" / "own")
+     *   troop + enemy                           -> as far forward as allowed (the bridge)
+     */
     String findPosition(String seg, String card) {
         Set<String> w = words(seg);
         boolean spell = card != null && cards.canGoAnywhere(card);
-        boolean own = any(w, "my", "our", "own");
-        boolean enemy = any(w, "enemy", "their", "opponent", "opposite", "his");
+        boolean own = anyIn(w, OWN_WORDS);
+        boolean enemy = !own && anyIn(w, ENEMY_WORDS);
+        boolean centre = anyIn(w, CENTRE_WORDS);
+        boolean tower = w.contains("tower") || w.contains("towers");
         String side = w.contains("left") ? "left" : w.contains("right") ? "right" : null;
         if (w.contains("bridge")) return (side == null ? "left" : side) + " bridge";
         if (any(w, "behind", "back")) {
             if (w.contains("king")) return "behind king";
-            if (w.contains("tower") && side != null) return "behind " + side + " tower";
+            if (tower && side != null) return "behind " + side + " tower";
             return side != null ? "back " + side : "behind king";
         }
-        if (w.contains("king")) return enemy || (spell && !own) ? "enemy king" : "front king";
-        if (w.contains("tower")) {
+        // the centre tower is the king tower
+        if (w.contains("king") || (tower && side == null && centre))
+            return enemy || (spell && !own) ? "enemy king" : "front king";
+        if (tower) {
             if (side == null) side = "left";
             return enemy || (spell && !own) ? "enemy " + side + " tower" : side + " tower";
         }
-        if (side != null) return enemy ? "enemy " + side : side;
-        if (any(w, "middle", "center", "centre", "mid")) return enemy ? "enemy middle" : "middle";
+        if (side != null) {
+            if (!enemy) return side;
+            return spell ? "enemy " + side + " tower" : "enemy " + side;
+        }
+        if (enemy) return spell ? "enemy king" : "enemy middle";
         return "middle";
     }
 
@@ -163,13 +191,22 @@ public final class CommandParser {
     }
 
     /** A complete command: at least one play with a card and a place word (used to cut a stalled utterance early). */
-    public boolean complete(String text, Collection<String> deck) {
+    public boolean complete(String text, Collection<String> deck) { return complete(text, deck, false); }
+
+    /**
+     * strict (used to cut a stalled utterance early): the command must not end on a word that only qualifies a place,
+     * so "arrows to the enemy ..." keeps listening for "middle" / "left"; when the speaker really stops there it is
+     * still played (non-strict).
+     */
+    public boolean complete(String text, Collection<String> deck, boolean strict) {
         List<Action> a = parse(text, deck);
         if (a.isEmpty()) return false;
         Action l = a.get(a.size() - 1);
         if (!l.kind.equals("play")) return true;
-        Set<String> w = words(normalize(text));
-        for (String x : w) if (POS_WORDS.contains(x)) return true;
+        String[] ws = normalize(text).trim().split("[\\s,;.]+");
+        if (strict && ws.length > 0 && (MODIFIER_WORDS.contains(ws[ws.length - 1]) || FILLER.contains(ws[ws.length - 1])))
+            return false;
+        for (String x : ws) if (POS_WORDS.contains(x)) return true;
         return false;
     }
 }
