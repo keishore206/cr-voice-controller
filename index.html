@@ -39,7 +39,9 @@
 </style>
 </head>
 <body class="coc-bg">
-  <svg class="crest" viewBox="0 0 100 100" aria-hidden="true">
+  <a class="skip" href="#choose">Skip to the choice: human or AI agent</a>
+  <header style="display:flex;flex-direction:column;align-items:center">
+  <svg class="crest" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
     <path d="M50 4 L90 18 L86 58 Q80 82 50 96 Q20 82 14 58 L10 18 Z" fill="#d23b2f" stroke="#2b2119" stroke-width="5" stroke-linejoin="round"/>
     <path d="M50 12 L82 23 L79 56 Q74 76 50 88 Q26 76 21 56 L18 23 Z" fill="#e85a45"/>
     <path d="M30 44 L34 26 L42 34 L50 20 L58 34 L66 26 L70 44 Z" fill="#ffc23a" stroke="#2b2119" stroke-width="4" stroke-linejoin="round"/>
@@ -48,8 +50,9 @@
   <span class="coc-ribbon tag">CLASH OF COMMITS · PS-AI-01</span>
   <h1 class="coc-title">CR VOICE<small>Speak. Deploy. Win.</small></h1>
   <p class="sub coc-sub">Say a card and a place - <i>“fireball the enemy centre tower”</i> - and it is played. Choose how you want to test it.</p>
+  </header>
 
-  <div class="grid">
+  <main id="choose" class="grid" aria-label="Choose how to test">
     <a class="card coc-panel" href="arena.html">
       <div class="who">
         <svg class="shield" viewBox="0 0 64 72" aria-hidden="true"><path d="M32 3 L60 12 L57 40 Q52 60 32 69 Q12 60 7 40 L4 12 Z" fill="#2f6fd6" stroke="#2b2119" stroke-width="4" stroke-linejoin="round"/><rect x="25" y="16" width="14" height="24" rx="7" fill="#fff6dc" stroke="#2b2119" stroke-width="3"/><path d="M18 34 a14 14 0 0 0 28 0 M32 48 v8 M24 57 h16" fill="none" stroke="#fff6dc" stroke-width="4" stroke-linecap="round"/></svg>
@@ -74,14 +77,16 @@
       </ul>
       <span class="coc-btn green">RUN AGENT TESTS ▸</span>
     </a>
-  </div>
+  </main>
 
-  <a class="coc-btn red apk" href="https://github.com/keishore206/cr-voice-controller/releases/latest/download/CRVoice.apk">⬇ DOWNLOAD THE ANDROID APP (APK)</a>
+  <nav aria-label="Download the Android app">
+    <a class="coc-btn red apk" href="https://github.com/keishore206/cr-voice-controller/releases/latest/download/CRVoice.apk"><span aria-hidden="true">⬇</span> DOWNLOAD THE ANDROID APP (APK)</a>
+  </nav>
 
   <footer>
     Also runs for real: an <b>Android app</b> plays the actual game on the phone with offline speech, and a desktop app
     controls a mirrored phone - <a href="https://github.com/keishore206/cr-voice-controller">source on GitHub</a>.
-    Agents: <a href="llms.txt">llms.txt</a> describes every page.<br>
+    Agents: <a href="llms.txt">llms.txt</a> describes every page. <a href="https://github.com/keishore206/cr-voice-controller/blob/main/ACCESSIBILITY.md">Accessibility statement</a>.<br>
     The arena here is a simulation · fan project, not affiliated with Supercell.
   </footer>
 </body>

@@ -46,12 +46,14 @@
   #hint{margin-top:16px;font-size:14px;color:var(--ink2);text-align:center;min-height:2.8em}
   #heard{font:400 24px/1.2 var(--display);text-align:center;min-height:1.3em;margin-top:8px}
   #heard.final{color:var(--ink)}
-  #heard.partial{color:var(--gold3)}
+  #heard.partial{color:#7a4606}
   .row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;font-size:13.5px;color:var(--ink2)}
   .sw{position:relative;width:50px;height:28px;border-radius:14px;background:#d8c49a;border:2.5px solid var(--ink);flex:none;box-shadow:inset 0 3px 0 rgba(0,0,0,.12)}
   .sw::after{content:"";position:absolute;top:2px;left:2px;width:19px;height:19px;border-radius:50%;background:#fff;border:2px solid var(--ink);transition:left .15s}
   .sw.on{background:var(--leaf)}.sw.on::after{left:23px}
-  h3{margin:0 0 10px;font:400 15px var(--display);letter-spacing:.08em;color:var(--ink2)}
+  h2.sec,h3{margin:0 0 10px;font:400 15px var(--display);letter-spacing:.08em;color:var(--ink2)}
+  h1.brand{margin:0;font:400 24px/1 var(--display);color:var(--ink);text-shadow:0 2px 0 #fff3c9}
+  #understood{text-align:center;font-weight:800;color:var(--leaf2);min-height:1.2em;margin-top:2px}
   .chips{display:flex;flex-wrap:wrap;gap:8px}
   .chip{font-size:14px}
   .chip small{color:var(--violet);font:400 14px var(--display);margin-left:4px}
@@ -70,48 +72,52 @@
 </style>
 </head>
 <body class="coc-bg">
-<div id="glow"></div>
+<a class="skip" href="#mic">Skip to the microphone</a>
+<div id="glow" aria-hidden="true"></div>
 <header>
-  <b><span class="coc-crown"></span> CR Voice mic</b>
-  <span class="pill" id="net"><i></i><span>connecting…</span></span>
+  <h1 class="brand"><span class="coc-crown" aria-hidden="true"></span> CR Voice mic</h1>
+  <span class="pill" id="net" role="status" aria-live="polite"><i aria-hidden="true"></i><span>connecting…</span></span>
 </header>
 
-<div class="card coc-panel" id="join">
-  <h3>ENTER THE ROOM CODE</h3>
-  <div style="font-size:13.5px;color:var(--ink2)">It is shown under the QR code on the laptop.</div>
-  <form id="joinf"><input id="code" class="coc-input" maxlength="8" autocomplete="off" autocapitalize="characters" placeholder="K7Q2ZP"><button class="btn coc-btn">CONNECT</button></form>
-</div>
-
-<div id="main">
-  <div class="card coc-panel">
-    <div class="room"><span>room <code id="roomc">—</code></span><span id="lap">laptop: waiting…</span></div>
+<main id="main">
+<section class="card coc-panel" id="join" aria-labelledby="joinh">
+  <h2 class="sec" id="joinh">ENTER THE ROOM CODE</h2>
+  <p style="margin:0;font-size:13.5px;color:var(--ink2)">It is shown under the QR code on the laptop.</p>
+  <form id="joinf"><label class="sr-only" for="code">Room code</label><input id="code" class="coc-input" maxlength="8" autocomplete="off" autocapitalize="characters" placeholder="K7Q2ZP"><button class="btn coc-btn">CONNECT</button></form>
+</section>
+<div id="app">
+  <section class="card coc-panel" aria-label="Voice">
+    <div class="room"><span>room <code id="roomc">—</code></span><span id="lap" role="status" aria-live="polite">laptop: waiting…</span></div>
+    <div class="warn" id="lapwarn" role="alert"></div>
     <div id="micwrap">
-      <button id="mic" aria-label="Tap and speak a command"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/></svg></button>
-      <div id="heard"></div>
-      <div id="hint">Tap the mic and say a card + a place<br>“fireball enemy centre” · “giant right bridge”</div>
+      <button id="mic" type="button" aria-label="Microphone: tap and speak a command" aria-pressed="false" aria-describedby="hint"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/></svg></button>
+      <div id="heard" aria-live="polite"></div>
+      <div id="understood" aria-live="polite"></div>
+      <div id="hint" aria-live="polite">Tap the mic and say a card + a place<br>“fireball enemy centre” · “giant right bridge”</div>
     </div>
-    <div class="row"><span>Hands-free (keep listening)</span><button class="sw" id="hf" aria-label="Hands-free"></button></div>
-    <div class="warn" id="nosr"></div>
-  </div>
+    <div class="row"><span id="hfl">Hands-free (keep listening)</span><button class="sw" id="hf" type="button" role="switch" aria-checked="false" aria-labelledby="hfl"></button></div>
+    <div class="warn" id="nosr" role="alert"></div>
+  </section>
 
-  <div class="card coc-panel">
-    <h3>OR TAP: CARD, THEN PLACE</h3>
-    <div class="chips" id="hand"><span style="color:var(--ink2);font-size:13px">your hand appears when the laptop answers…</span></div>
-    <div class="chips" id="places"></div>
-  </div>
+  <section class="card coc-panel" aria-labelledby="taph">
+    <h2 class="sec" id="taph">OR TAP: CARD, THEN PLACE</h2>
+    <div class="chips" id="hand" role="group" aria-label="Cards in your hand"><span style="color:var(--ink2);font-size:13px">your hand appears when the laptop answers…</span></div>
+    <div class="chips" id="places" role="group" aria-label="Places"></div>
+  </section>
 
-  <div class="card coc-panel">
-    <h3>OR TYPE</h3>
-    <form class="say" id="typef"><input id="typed" class="coc-input" placeholder="arrows on their left tower" autocomplete="off"><button class="coc-btn small">SEND</button></form>
-  </div>
+  <section class="card coc-panel" aria-labelledby="typeh">
+    <h2 class="sec" id="typeh">OR TYPE</h2>
+    <form class="say" id="typef"><label class="sr-only" for="typed">Type a command</label><input id="typed" class="coc-input" placeholder="arrows on their left tower" autocomplete="off"><button class="coc-btn small">SEND</button></form>
+  </section>
 
-  <div class="card coc-panel">
-    <h3>WHAT HAPPENED</h3>
-    <ul id="feed"><li style="color:var(--ink2)">Nothing yet.</li></ul>
-  </div>
+  <section class="card coc-panel" aria-labelledby="feedh">
+    <h2 class="sec" id="feedh">WHAT HAPPENED</h2>
+    <div role="log" aria-live="polite" aria-labelledby="feedh"><ul id="feed"><li style="color:var(--ink2)">Nothing yet.</li></ul></div>
+  </section>
 </div>
+</main>
 <footer>Speech is recognised by your phone's browser · only the text goes to the laptop<br>
-  Simulated arena · not affiliated with Supercell · <a href="./">home</a></footer>
+  Simulated arena · not affiliated with Supercell · <a href="./">home</a> · <a href="https://github.com/keishore206/cr-voice-controller/blob/main/ACCESSIBILITY.md">accessibility</a></footer>
 
 <script src="cards.js"></script>
 <script src="parser.js"></script>
@@ -130,7 +136,7 @@
   const pendingCmds = new Map();
 
   if (!room) {
-    $("join").style.display = "block"; $("main").style.display = "none"; $("net").style.display = "none";
+    $("join").style.display = "block"; $("app").style.display = "none"; $("net").style.display = "none";
     $("joinf").onsubmit = e => { e.preventDefault(); const c = CRRelay.clean($("code").value); if (c.length >= 4) location.search = "?room=" + c; };
     $("code").focus();
     return;
@@ -153,19 +159,27 @@
     n.lastChild.textContent = s === "online" ? "online" : s;
   }
   function lapText() { $("lap").textContent = laptopSeen ? "laptop ✓ connected" : "laptop: waiting…"; $("lap").style.color = laptopSeen ? "var(--leaf2)" : ""; }
+  function lapWarn(on) {
+    const w = $("lapwarn");
+    w.style.display = on ? "block" : "none";
+    w.innerHTML = on ? `No laptop is answering in room <b>${room}</b>. Keep the arena page (or <b>run.bat</b>) open on the laptop and scan its QR code again - the room code may have changed.` : "";
+  }
   const relay = CRRelay.connect(room, me, m => {
     if (!/^laptop-/.test(m.from || "")) return;
-    if (!laptopSeen) { laptopSeen = true; lapText(); buzz(30); }
-    clearInterval(joinTimer);
+    if (!laptopSeen) { laptopSeen = true; lapText(); lapWarn(false); buzz(30); }
+    clearInterval(joinTimer); joinTimer = null;
     if (m.deck) deck = m.deck;
     if (m.hand) setHand(m.hand);
     if (m.t === "res") onResult(m);
   }, netPill);
-  // say hello until the laptop answers (it may still be loading); then a light keep-alive
-  let tries = 0;
-  const join = () => { relay.send({ t: "join" }); if (++tries > 12) clearInterval(joinTimer); };
-  setTimeout(join, 400);
-  joinTimer = setInterval(join, 4000);
+  // keep saying hello until a laptop answers (it may still be loading, or be restarted later)
+  const join = () => relay.send({ t: "join" });
+  function searchLaptop() {
+    if (joinTimer) return;
+    join(); joinTimer = setInterval(join, 5000);
+    setTimeout(() => { if (!laptopSeen) lapWarn(true); }, 9000);
+  }
+  setTimeout(searchLaptop, 400);
   setInterval(() => { if (laptopSeen) relay.send({ t: "ping" }); }, 120000);
   lapText();
 
@@ -177,14 +191,17 @@
     $("hand").innerHTML = "";
     for (const c of hand) {
       const b = document.createElement("button");
+      b.type = "button";
       b.className = "coc-chip chip" + (P.ctype(c) === "S" ? " spell" : "") + (c === selCard ? " sel" : "");
-      b.innerHTML = `${title(c)}<small>${P.cost(c)}</small>`;
+      b.setAttribute("aria-pressed", c === selCard ? "true" : "false");
+      b.setAttribute("aria-label", `${title(c)}, ${P.cost(c)} elixir`);
+      b.innerHTML = `${title(c)}<small aria-hidden="true">${P.cost(c)}</small>`;
       b.onclick = () => { selCard = selCard === c ? null : c; setHand(hand); };
       $("hand").appendChild(b);
     }
   }
   for (const [say, label] of PLACES) {
-    const b = document.createElement("button"); b.className = "coc-chip chip" + (/^Enemy/.test(label) ? " enemy" : ""); b.textContent = label;
+    const b = document.createElement("button"); b.type = "button"; b.className = "coc-chip chip" + (/^Enemy/.test(label) ? " enemy" : ""); b.textContent = label;
     b.onclick = () => {
       if (!selCard) { hint("Tap a card first, then a place."); glow("err", 700); return; }
       const c = selCard; selCard = null; setHand(hand);
@@ -203,12 +220,18 @@
     return li;
   }
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  function sendCmd(text) {
-    text = text.trim(); if (!text) return;
-    const acts = P.parse(text, deck);
-    if (!acts.length) { hint(`Didn't catch a card + place in<br>“${esc(text)}”`); glow("err", 900); buzz([40, 60, 40]); return; }
-    const cid = CRRelay.uid(), desc = P.describe(acts);
-    const li = feedAdd(cid, text, desc);
+  function sendCmd(heardText) {
+    heardText = heardText.trim(); if (!heardText) return;
+    const u = P.understand(heardText, deck);                // fixes "Jayant height" -> "giant right" etc.
+    $("understood").textContent = u.snapped && u.acts.length ? "understood as: " + P.describe(u.acts) : "";
+    if (!u.acts.length || !u.complete) {
+      const card = u.acts.find(a => a.kind === "play" && a.card);
+      hint(card ? `Heard <b>${esc(card.card)}</b> - now say the place too, e.g. “${esc(card.card)} left bridge”`
+        : `Didn't catch a card + place in<br>“${esc(heardText)}”`);
+      glow("err", 900); buzz([40, 60, 40]); return;
+    }
+    const text = u.text, cid = CRRelay.uid(), desc = P.describe(u.acts);
+    const li = feedAdd(cid, heardText, desc);
     const t0 = performance.now();
     pendingCmds.set(cid, { li, t0 });
     glow("wait");
@@ -219,9 +242,10 @@
     setTimeout(() => {
       if (!pendingCmds.has(cid)) return;
       pendingCmds.delete(cid);
-      li.querySelector(".a").innerHTML = `<span class="no">✗ the laptop did not answer - is the arena page open with room ${room}?</span>`;
+      li.querySelector(".a").innerHTML = `<span class="no">✗ the laptop did not answer - scan the QR code on the laptop again</span>`;
       glow("err", 1500);
-    }, 15000);
+      laptopSeen = false; lapText(); lapWarn(true); searchLaptop();
+    }, 30000);                                   // longer than the laptop's own limit (25 s, e.g. waiting for elixir)
   }
   function onResult(m) {
     const p = pendingCmds.get(m.cid); if (!p) return;
@@ -238,9 +262,14 @@
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   function noVoice(msg) { const w = $("nosr"); w.style.display = "block"; w.innerHTML = msg; }
   if (!SR) noVoice("Voice is not available in this browser. Open this page in <b>Chrome</b> (Android) or <b>Safari</b> (iPhone) - camera-app QR viewers often can't use the mic. Tapping cards below works everywhere.");
-  function bestAlt(r) {
-    for (let k = 0; k < r.length; k++) if (P.parse(r[k].transcript, deck).length) return r[k].transcript.trim();
-    return r[0].transcript.trim();
+  function bestAlt(r) {                       // the alternative that makes the clearest full command
+    let best = r[0].transcript.trim(), bs = -1;
+    for (let k = 0; k < r.length; k++) {
+      const t = r[k].transcript.trim(), u = P.understand(t, deck);
+      const s = (u.complete ? 2 : u.acts.length ? 1 : 0) + (u.snapped ? u.score : 1.01) - k * 0.001;
+      if (s > bs) { bs = s; best = t; }
+    }
+    return best;
   }
   let wakeLock = null;
   async function keepAwake(on) {
@@ -263,13 +292,13 @@
       else if (e.error === "no-speech") hint("I didn't hear anything - tap and speak closer to the phone.");
       else if (e.error === "network") hint("Speech needs internet on the phone.");
     };
-    rec.onend = () => { listening = false; if (!document.body.classList.contains("done") && !document.body.classList.contains("err") && !document.body.classList.contains("wait")) glow(null); if (handsFree) setTimeout(startListen, 250); else keepAwake(false); };
-    try { rec.start(); listening = true; glow("listen"); hint("Listening… say a card + a place"); $("heard").textContent = ""; keepAwake(true); buzz(20); }
+    rec.onend = () => { listening = false; $("mic").setAttribute("aria-pressed", "false"); if (!document.body.classList.contains("done") && !document.body.classList.contains("err") && !document.body.classList.contains("wait")) glow(null); if (handsFree) setTimeout(startListen, 250); else keepAwake(false); };
+    try { rec.start(); listening = true; $("mic").setAttribute("aria-pressed", "true"); glow("listen"); hint("Listening… say a card + a place"); $("heard").textContent = ""; $("understood").textContent = ""; keepAwake(true); buzz(20); }
     catch (e) { listening = false; }
   }
   function stopListen() { handsFree = false; paintHF(); try { rec && rec.stop(); } catch (e) { } }
   $("mic").onclick = () => listening ? stopListen() : startListen();
-  function paintHF() { $("hf").classList.toggle("on", handsFree); }
+  function paintHF() { $("hf").classList.toggle("on", handsFree); $("hf").setAttribute("aria-checked", handsFree ? "true" : "false"); }
   $("hf").onclick = () => { handsFree = !handsFree; paintHF(); if (handsFree) startListen(); else stopListen(); };
 })();
 </script>

@@ -41,29 +41,40 @@
 .coc-panel{background:linear-gradient(180deg,var(--parch),var(--parch2));border:3px solid var(--ink);border-radius:18px;
   box-shadow:0 6px 0 rgba(43,33,25,.85),0 14px 28px rgba(90,60,20,.25),inset 0 2px 0 #fff;color:var(--ink)}
 .coc-ribbon{display:inline-block;font-family:var(--display);color:#fff;font-size:15px;letter-spacing:.06em;padding:6px 16px 7px;
-  background:linear-gradient(180deg,#e85a45,var(--crimson) 55%,var(--crimson2));border:3px solid var(--ink);border-radius:10px;
+  background:linear-gradient(180deg,#d9473a,#c62828 55%,var(--crimson2));background-color:#c62828;border:3px solid var(--ink);border-radius:10px;
   box-shadow:0 3px 0 var(--ink);text-shadow:0 2px 0 rgba(0,0,0,.35)}
 
-/* ---------- chunky game buttons ---------- */
-.coc-btn{font-family:var(--display);font-size:18px;letter-spacing:.02em;color:#fff;cursor:pointer;
+/* ---------- accessibility basics ---------- */
+.sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.skip{position:absolute;left:-9999px;top:10px;z-index:1000;padding:10px 16px;border-radius:10px;background:var(--ink);color:#fff;
+  font:800 15px var(--body);text-decoration:none}
+.skip:focus{left:10px}
+:focus-visible{outline:3px solid #1d4596!important;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+@media (forced-colors:active){.coc-btn,.coc-chip,.coc-panel,.coc-input{border:2px solid CanvasText}}
+
+/* ---------- chunky game buttons (text contrast >= 4.5:1, WCAG AA) ---------- */
+.coc-btn{font-family:var(--display);font-size:18px;letter-spacing:.02em;color:var(--ink);cursor:pointer;
   padding:11px 20px 12px;border:3px solid var(--ink);border-radius:14px;
-  background:linear-gradient(180deg,#ffd75e 0%,var(--gold) 45%,var(--gold2) 100%);
+  background:linear-gradient(180deg,#ffd75e 0%,var(--gold) 45%,var(--gold2) 100%);background-color:var(--gold);
   box-shadow:0 5px 0 var(--ink),inset 0 3px 0 rgba(255,255,255,.55),inset 0 -4px 0 rgba(0,0,0,.12);
-  text-shadow:0 2px 0 rgba(90,45,0,.55);transition:transform .08s,box-shadow .08s;text-decoration:none;display:inline-flex;
+  text-shadow:0 1px 0 rgba(255,255,255,.45);transition:transform .08s,box-shadow .08s;text-decoration:none;display:inline-flex;
   align-items:center;justify-content:center;gap:8px}
 .coc-btn:hover{filter:brightness(1.05)}
 .coc-btn:active{transform:translateY(4px);box-shadow:0 1px 0 var(--ink),inset 0 3px 0 rgba(255,255,255,.4)}
-.coc-btn.blue{background:linear-gradient(180deg,#6aa4ff 0%,var(--royal) 50%,var(--royal2) 100%);text-shadow:0 2px 0 rgba(0,20,70,.6)}
-.coc-btn.red{background:linear-gradient(180deg,#ff7a63 0%,var(--crimson) 50%,var(--crimson2) 100%);text-shadow:0 2px 0 rgba(70,0,0,.6)}
-.coc-btn.green{background:linear-gradient(180deg,#7fd66a 0%,var(--leaf) 50%,var(--leaf2) 100%);text-shadow:0 2px 0 rgba(10,50,0,.6)}
-.coc-btn.stone{background:linear-gradient(180deg,#c9c1b4 0%,var(--stone) 50%,var(--stone2) 100%);text-shadow:0 2px 0 rgba(0,0,0,.45)}
+.coc-btn.blue{color:#fff;background:linear-gradient(180deg,#4a86e8 0%,#2f6fd6 50%,#1d4596 100%);background-color:#2f6fd6;text-shadow:0 2px 0 rgba(0,20,70,.6)}
+.coc-btn.red{color:#fff;background:linear-gradient(180deg,#e5533f 0%,#c62828 50%,#8e1d16 100%);background-color:#c62828;text-shadow:0 2px 0 rgba(70,0,0,.6)}
+.coc-btn.green{color:#fff;background:linear-gradient(180deg,#43a047 0%,#2e7d32 50%,#1b5e20 100%);background-color:#2e7d32;text-shadow:0 2px 0 rgba(10,50,0,.6)}
+.coc-btn.stone{color:#fff;background:linear-gradient(180deg,#8a8174 0%,#6b6257 50%,#4e473f 100%);background-color:#6b6257;text-shadow:0 2px 0 rgba(0,0,0,.45)}
 .coc-btn.small{font-size:14px;padding:6px 12px 7px;border-width:2.5px;border-radius:11px;box-shadow:0 3px 0 var(--ink),inset 0 2px 0 rgba(255,255,255,.5)}
 .coc-btn.small:active{transform:translateY(2px);box-shadow:0 1px 0 var(--ink)}
 
 /* ---------- inputs + chips ---------- */
 .coc-input{font-family:var(--body);font-weight:700;font-size:15px;color:var(--ink);background:#fffdf3;border:3px solid var(--ink);
   border-radius:12px;padding:10px 12px;outline:none;box-shadow:inset 0 3px 0 rgba(90,60,20,.12)}
-.coc-input::placeholder{color:#b49b78}
+.coc-input::placeholder{color:#7a6448}
 .coc-input:focus{border-color:var(--gold3);box-shadow:inset 0 3px 0 rgba(90,60,20,.12),0 0 0 4px rgba(255,194,58,.45)}
 .coc-chip{font-family:var(--body);font-weight:800;font-size:13.5px;color:var(--ink);cursor:pointer;padding:7px 11px;border-radius:11px;
   background:#fffaf0;border:2.5px solid var(--ink);box-shadow:0 3px 0 var(--ink);transition:transform .08s,box-shadow .08s}

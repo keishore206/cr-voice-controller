@@ -43,9 +43,10 @@
 </style>
 </head>
 <body class="coc-bg" data-state="loading">
+<a class="skip" href="#cmd">Skip to the command box</a>
 <header>
   <h1 class="coc-title"><span class="coc-crown"></span> CR Voice · AI agent test page</h1>
-  <nav><a href="./">home</a> · <a href="arena.html">human page (voice + phone QR)</a> · <a href="llms.txt">llms.txt</a> · <a href="https://github.com/keishore206/cr-voice-controller">source</a></nav>
+  <nav aria-label="Site"><a href="./">home</a> · <a href="arena.html">human page (voice + phone QR)</a> · <a href="llms.txt">llms.txt</a> · <a href="https://github.com/keishore206/cr-voice-controller">source</a> · <a href="https://github.com/keishore206/cr-voice-controller/blob/main/ACCESSIBILITY.md">accessibility</a></nav>
 </header>
 
 <div class="wrap">
@@ -60,7 +61,8 @@
 
   <section class="coc-panel">
     <h2><span class="coc-ribbon">TRY A COMMAND</span></h2>
-    <form id="f" action="agent.html" method="get">
+    <form id="f" action="agent.html" method="get" role="search" aria-label="Run a command">
+      <label class="sr-only" for="cmd">Command, as a player would say it</label>
       <input id="cmd" class="coc-input" name="cmd" placeholder="fireball on the enemy center tower" autocomplete="off" aria-label="command">
       <button id="run" class="coc-btn" type="submit">RUN</button>
     </form>
@@ -70,13 +72,13 @@
       <button id="selftest" class="coc-btn small green" type="button">Run self-test (21 commands)</button>
       <button id="playhand" class="coc-btn small blue" type="button">Play the current hand in the arena</button>
     </div>
-    <div class="note" id="hand" style="margin-top:8px">hand: loading arena…</div>
+    <div class="note" id="hand" style="margin-top:8px" aria-live="off">hand: loading arena…</div>
   </section>
 
   <section class="coc-panel">
     <h2><span class="coc-ribbon">RESULT</span></h2>
-    <div id="summary" class="note">No command run yet.</div>
-    <table id="results"><thead><tr><th>command</th><th>understood as</th><th>arena result</th></tr></thead><tbody></tbody></table>
+    <div id="summary" class="note" role="status" aria-live="polite">No command run yet.</div>
+    <table id="results"><caption class="sr-only">Results of the commands run, newest first</caption><thead><tr><th scope="col">command</th><th scope="col">understood as</th><th scope="col">arena result</th></tr></thead><tbody></tbody></table>
     <pre id="result" aria-label="last result as JSON">{}</pre>
   </section>
 
@@ -102,7 +104,7 @@
 
   <section class="coc-panel">
     <h2><span class="coc-ribbon">EXPECTED BEHAVIOUR (EXAMPLES)</span></h2>
-    <table id="spec"><thead><tr><th>say / send</th><th>understood as</th></tr></thead><tbody></tbody></table>
+    <table id="spec"><caption class="sr-only">Example commands and how they are understood</caption><thead><tr><th scope="col">say / send</th><th scope="col">understood as</th></tr></thead><tbody></tbody></table>
     <p class="note" style="margin:8px 0 0">Places: left / right bridge, left / right, middle, behind king, back left / right,
       left / right tower, enemy left / right tower, enemy king. Words like <i>enemy, their, opponent, attack</i> aim at the
       enemy side; a spell at the enemy centre hits the king tower. Troops are kept on your side of the river (the game
@@ -111,7 +113,7 @@
   </section>
 </main>
 
-<aside class="arena">
+<aside class="arena" aria-label="Live arena">
   <section class="coc-panel" style="padding:10px">
     <h2 style="margin:2px 4px 8px"><span class="coc-ribbon">LIVE ARENA (SIMULATED)</span></h2>
     <div class="frame" id="frame"><iframe id="sim" src="arena.html?embed=1" title="simulated arena"></iframe></div>

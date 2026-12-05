@@ -6,6 +6,7 @@
   const COL = { ready: "#ffc23a", listen: "#ffc23a", proc: "#ffc23a", done: "#4aa63f", wait: "#2f6fd6", err: "#d23b2f", standby: "#9a9184" };
   const crest = document.createElement("div");
   crest.id = "crest";
+  crest.setAttribute("aria-hidden", "true");                 // decoration: the state is announced by #status
   const teeth = Array.from({ length: 16 }, (_, i) => {
     const a = i / 16 * Math.PI * 2, x = 100 + Math.cos(a) * 86, y = 100 + Math.sin(a) * 86;
     return `<rect x="${x - 7}" y="${y - 7}" width="14" height="14" rx="3" transform="rotate(${a * 180 / Math.PI + 45} ${x} ${y})" fill="#e8961c" stroke="#2b2119" stroke-width="3.5"/>`;

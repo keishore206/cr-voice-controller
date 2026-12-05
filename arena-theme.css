@@ -24,7 +24,7 @@ body{color:var(--ink)!important;font-family:var(--body)!important;font-weight:70
 #brand{color:var(--ink2)!important;font-family:var(--display);letter-spacing:.03em}
 #brand svg{fill:var(--gold2)}
 #card{background:#fffdf3!important;border:3px solid var(--ink)!important;box-shadow:inset 0 4px 0 rgba(90,60,20,.1)!important}
-.lab,.sect{color:var(--ink2)!important;font-family:var(--display);letter-spacing:.08em!important}
+.lab,.sect{color:var(--ink2)!important;font-family:var(--display);font-weight:400;letter-spacing:.08em!important}
 .lab svg *{stroke:var(--ink2)}
 #heard{font-family:var(--display)!important;font-weight:400!important;color:var(--ink)!important;text-shadow:none!important}
 #parsed{color:var(--crimson2)!important;font-weight:800}
@@ -68,10 +68,12 @@ body{color:var(--ink)!important;font-family:var(--body)!important;font-weight:70
 #nf.cta i,#nf.voice i{background:var(--leaf)!important;box-shadow:none!important}
 #nf b{color:var(--ink)!important}
 #log{color:var(--ink2)!important;font-weight:800}
+#wait:focus-visible,#nf:focus-visible{outline:3px solid #1d4596;outline-offset:3px;border-radius:1em}
+#parsed .ms{color:var(--ink2)}
 #win{gap:.6em;align-items:center}
-#win .wb{width:auto;height:2.3em;padding:0 1em;border-radius:.8em;border:2.5px solid var(--ink);color:#fff;cursor:pointer;
-  background:linear-gradient(180deg,#ffd75e,#ffc23a 45%,#e8961c);box-shadow:0 3px 0 var(--ink),inset 0 2px 0 rgba(255,255,255,.5);
-  font:400 .95em var(--display);letter-spacing:.02em;text-shadow:0 2px 0 rgba(90,45,0,.55);display:flex;align-items:center;gap:.4em;
+#win .wb{width:auto;height:2.3em;padding:0 1em;border-radius:.8em;border:2.5px solid var(--ink)!important;color:var(--ink)!important;cursor:pointer;
+  background:linear-gradient(180deg,#ffd75e,#ffc23a 45%,#e8961c)!important;box-shadow:0 3px 0 var(--ink),inset 0 2px 0 rgba(255,255,255,.5);
+  font:400 .95em var(--display)!important;letter-spacing:.02em;text-shadow:0 1px 0 rgba(255,255,255,.45)!important;display:flex;align-items:center;gap:.4em;
   text-decoration:none;white-space:nowrap}
 #win .wb:active{transform:translateY(2px);box-shadow:0 1px 0 var(--ink)}
 #win button:not(.wb){background:var(--parch)!important;border:2.5px solid var(--ink)!important;color:var(--ink)!important;box-shadow:0 3px 0 var(--ink)}
