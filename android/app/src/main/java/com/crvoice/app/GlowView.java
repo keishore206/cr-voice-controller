@@ -16,19 +16,20 @@ import android.view.View;
 import android.view.WindowInsets;
 
 /**
- * Neon border drawn over the whole phone screen (never touchable):
- *   listening  - soft cyan/violet glow that follows your voice, with a light running around the edge
- *   executed   - bright flash + a ring that sweeps inward, and a ripple where the card landed
- *   waiting    - amber pulse (elixir)        error - red flash
- * The bottom edge stays cyan/blue so it never looks like elixir to the screen reader.
+ * Glowing border drawn over the whole phone screen (never touchable), "Clash of Commits" colours:
+ *   listening  - gold glow that follows your voice, with a light running around the edge
+ *   executed   - green flash + a gold ring that sweeps inward, and a ripple where the card landed
+ *   waiting    - royal-blue pulse (elixir)        error - crimson flash
+ * No colour here is magenta, so the border never looks like elixir to the screen reader.
  */
 public final class GlowView extends View {
     public static final int LISTEN = 0, DONE = 1, WAIT = 2, ERR = 3;
+    static final int INK = 0xff2b2119, PARCH = 0xfffff6dc, GOLD = 0xffffc23a;
     private static final int[][] PALETTE = {
-            {0xffb45cff, 0xff5b7cff, 0xff3fe3ff, 0xff3fe3ff},   // listen: violet top -> cyan bottom
-            {0xff22e6a0, 0xff3fe3ff, 0xff3fe3ff, 0xff4f9dff},   // done
-            {0xffffc83d, 0xffffb02e, 0xffffc83d, 0xffffd65c},   // wait
-            {0xffff5470, 0xffff3d60, 0xffff5470, 0xffff6a80},   // error
+            {0xffffd75e, 0xffffc23a, 0xffe8961c, 0xffffc23a},   // listen: gold
+            {0xff7fd66a, 0xff4aa63f, 0xff4aa63f, 0xff7fd66a},   // done: green
+            {0xff6aa4ff, 0xff2f6fd6, 0xff2f6fd6, 0xff6aa4ff},   // wait: royal blue
+            {0xffff7a63, 0xffd23b2f, 0xffd23b2f, 0xffff7a63},   // error: crimson
     };
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG), bp = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path border = new Path(), seg = new Path();
@@ -49,9 +50,11 @@ public final class GlowView extends View {
         radius = 38 * dp;
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeCap(Paint.Cap.ROUND);
-        tp.setColor(0xffeef1ff);
-        tp.setTextSize(15 * dp);
-        tp.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tp.setColor(INK);
+        tp.setTextSize(16 * dp);
+        Typeface tf;
+        try { tf = c.getResources().getFont(R.font.lilita_one); } catch (Exception e) { tf = Typeface.create("sans-serif-black", Typeface.NORMAL); }
+        tp.setTypeface(tf);
         setLayerType(LAYER_TYPE_HARDWARE, null);
     }
 
@@ -121,47 +124,62 @@ public final class GlowView extends View {
             seg.reset();
             pm.getSegment(s0, Math.min(s1, len), seg, true);
             if (s1 > len) pm.getSegment(0, s1 - len, seg, true);
-            p.setColor(kind == LISTEN ? 0xffbff6ff : PALETTE[kind][0]);
+            p.setColor(kind == LISTEN ? 0xfffff3c9 : PALETTE[kind][0]);
             p.setStrokeWidth(12 * dp); p.setAlpha((int) (80 * a)); c.drawPath(seg, p);
             p.setStrokeWidth(3.5f * dp); p.setAlpha((int) (255 * a)); c.drawPath(seg, p);
             // inward sweep on execute
             if (flash > 0.05f && flashKind == DONE) {
                 float k = 1 - flash, in = k * 90 * dp;
-                p.setColor(0xff3fe3ff);
-                p.setStrokeWidth(3 * dp);
-                p.setAlpha((int) (200 * flash));
+                p.setColor(GOLD);
+                p.setStrokeWidth(3.5f * dp);
+                p.setAlpha((int) (220 * flash));
                 c.drawRoundRect(in, in, getWidth() - in, getHeight() - in, radius, radius, p);
             }
         }
         if (ringOn) {
             float k = (now - ringT) / 700f;
             p.setShader(null);
-            p.setColor(0xffffffff);
+            p.setColor(INK);
+            p.setStrokeWidth(4 * dp);
+            p.setAlpha((int) (230 * (1 - k)));
+            c.drawCircle(ringX, ringY, (10 + 46 * k) * dp, p);
+            p.setColor(GOLD);
             p.setStrokeWidth(3 * dp);
             p.setAlpha((int) (255 * (1 - k)));
-            c.drawCircle(ringX, ringY, (10 + 46 * k) * dp, p);
-            p.setColor(0xff3fe3ff);
-            p.setAlpha((int) (160 * (1 - k)));
             c.drawCircle(ringX, ringY, (6 + 24 * k) * dp, p);
         }
         if (pillOn && !pill.isEmpty()) {
+            // parchment banner with an ink outline and a state-coloured gem on the left
             float fade = Math.min(1f, (pillUntil - now) / 300f);
             String t = pill;
             float maxW = getWidth() - 48 * dp;
-            while (tp.measureText(t) > maxW - 32 * dp && t.length() > 4) t = t.substring(0, t.length() - 2);
+            while (tp.measureText(t) > maxW - 50 * dp && t.length() > 4) t = t.substring(0, t.length() - 2);
             if (!t.equals(pill)) t = t + "…";
-            float tw = tp.measureText(t), w = tw + 36 * dp, h = 38 * dp, x = (getWidth() - w) / 2, y = 34 * dp;
+            float tw = tp.measureText(t), h = 40 * dp, w = tw + 54 * dp, x = (getWidth() - w) / 2, y = 34 * dp, r = 12 * dp;
             bp.setStyle(Paint.Style.FILL);
-            bp.setColor(0xe0101436);
-            bp.setAlpha((int) (224 * fade));
-            c.drawRoundRect(x, y, x + w, y + h, h / 2, h / 2, bp);
-            bp.setStyle(Paint.Style.STROKE);
-            bp.setStrokeWidth(1.6f * dp);
-            bp.setColor(PALETTE[pillKind][pillKind == LISTEN ? 2 : 0]);
+            bp.setColor(INK);
             bp.setAlpha((int) (255 * fade));
-            c.drawRoundRect(x, y, x + w, y + h, h / 2, h / 2, bp);
+            c.drawRoundRect(x, y + 4 * dp, x + w, y + h + 4 * dp, r, r, bp);           // chunky bottom edge
+            bp.setColor(PARCH);
+            bp.setAlpha((int) (245 * fade));
+            c.drawRoundRect(x, y, x + w, y + h, r, r, bp);
+            bp.setStyle(Paint.Style.STROKE);
+            bp.setStrokeWidth(2.6f * dp);
+            bp.setColor(INK);
+            bp.setAlpha((int) (255 * fade));
+            c.drawRoundRect(x, y, x + w, y + h, r, r, bp);
+            float gx = x + 19 * dp, gy = y + h / 2;
+            bp.setStyle(Paint.Style.FILL);
+            bp.setColor(PALETTE[pillKind][1]);
+            bp.setAlpha((int) (255 * fade));
+            c.drawCircle(gx, gy, 7 * dp, bp);
+            bp.setStyle(Paint.Style.STROKE);
+            bp.setStrokeWidth(2 * dp);
+            bp.setColor(INK);
+            bp.setAlpha((int) (255 * fade));
+            c.drawCircle(gx, gy, 7 * dp, bp);
             tp.setAlpha((int) (255 * fade));
-            c.drawText(t, x + 18 * dp, y + h / 2 + tp.getTextSize() * 0.36f, tp);
+            c.drawText(t, x + 34 * dp, y + h / 2 + tp.getTextSize() * 0.36f, tp);
         }
         postInvalidateOnAnimation();
     }

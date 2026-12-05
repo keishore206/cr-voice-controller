@@ -21,7 +21,12 @@ marker = '<script>\n"use strict";'
 assert marker in html, "ui/neon.html: main <script> not found"
 html = html.replace(marker, '<script src="cards.js"></script>\n<script src="parser.js"></script>\n'
                             '<script src="sim.js"></script>\n<script src="vendor/qrcode.js"></script>\n'
-                            '<script src="relay.js"></script>\n<script src="remote.js"></script>\n' + marker, 1)
+                            '<script src="relay.js"></script>\n<script src="remote.js"></script>\n'
+                            '<script src="arena-theme.js"></script>\n' + marker, 1)
+# web-only skin (Clash of Commits theme); the desktop app keeps the neon look
+assert "</head>" in html
+html = html.replace("</head>", '<link rel="stylesheet" href="theme.css">\n'
+                                '<link rel="stylesheet" href="arena-theme.css">\n</head>', 1)
 head = ('<title>CR Voice Arena</title>\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         '<meta name="description" content="Voice-to-Action command center: say a card and a spot, '
