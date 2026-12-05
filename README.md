@@ -4,7 +4,7 @@
 
 **Demo video (2:58):** [docs/demo.mp4](docs/demo.mp4). A full Training Camp match played by voice only, with 27 of 27 commands deployed, a median reaction of 179 ms and zero screen touches.
 
-**Try it in the browser: [cr-voice-controller.onrender.com](https://cr-voice-controller.onrender.com/)**. The start page asks who you are:
+**⬇ [Download the Android app (APK)](https://github.com/keishore206/cr-voice-controller/releases/latest/download/CRVoice.apk)** · **Try it in the browser: [cr-voice-controller.onrender.com](https://cr-voice-controller.onrender.com/)**. The start page asks who you are:
 
 | | Page | How to test |
 |---|---|---|
@@ -14,6 +14,9 @@
 Mirror on GitHub Pages: [keishore206.github.io/cr-voice-controller](https://keishore206.github.io/cr-voice-controller/) · deploy your own copy: [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/keishore206/cr-voice-controller)
 
 ## Phone app (`android/`): no laptop needed
+
+**[⬇ Download the Android app (CRVoice.apk, 58 MB)](https://github.com/keishore206/cr-voice-controller/releases/latest/download/CRVoice.apk)** · [release notes](https://github.com/keishore206/cr-voice-controller/releases/latest) · Android 8+, includes the offline speech model.
+
 The whole controller runs **on the phone**: you speak, the card is dragged from your hand to the spot, and a **neon border glows around the screen** while you talk and flashes when the card lands.
 ```
 phone mic ─► Vosk offline speech (grammar = your deck's words + places) ─► same command parser (Java port)
