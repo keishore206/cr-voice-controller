@@ -7,6 +7,7 @@ Run after changing either:  python web/build.py
 """
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,6 +24,8 @@ html = html.replace(marker, '<script src="cards.js"></script>\n<script src="pars
                             '<script src="sim.js"></script>\n' + marker, 1)
 # neon.html loads the theme + phone-mic scripts from ../web/ (desktop app); here they sit next to the page
 assert 'href="../web/theme.css"' in html and 'src="../web/remote.js"' in html
+# the desktop app's room-code file does not exist on the web
+html = re.sub(r'<script src="phone_room\.js"></script>[^\n]*\n', "", html)
 html = html.replace('"../web/', '"')
 head = ('<title>CR Voice Arena</title>\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
