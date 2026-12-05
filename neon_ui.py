@@ -12,6 +12,7 @@ import os
 import pathlib
 import queue
 import re
+import secrets
 import sys
 import threading
 import time
@@ -179,11 +180,31 @@ class Api:
         self._win.destroy()
 
 
+def phone_room():
+    """Room code for the phone mic. Saved in phone_room.txt so it stays the same every time the app starts: a phone
+    page opened from the QR code earlier keeps working (the window itself forgets its storage on every start)."""
+    path = os.path.join(HERE, "phone_room.txt")
+    try:
+        with open(path, encoding="ascii") as f:
+            room = f.read().strip().upper()
+    except (OSError, UnicodeDecodeError):
+        room = ""
+    if not re.fullmatch(r"[A-Z0-9]{4,8}", room):
+        alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"            # no 0/O, 1/I/L: easy to read and type
+        room = "".join(secrets.choice(alphabet) for _ in range(6))
+        try:
+            with open(path, "w", encoding="ascii") as f:
+                f.write(room)
+        except OSError:
+            pass
+    return room
+
+
 def run(ctl):
     api = Api(ctl)
     # file:// URL on purpose: a plain path makes pywebview serve ui/ over its own http server, and the page then
     # cannot reach the shared theme + phone-mic files in web/ (../web/...)
-    page = pathlib.Path(HERE, "ui", "neon.html").as_uri()
+    page = pathlib.Path(HERE, "ui", "neon.html").as_uri() + "?room=" + phone_room()
     win = webview.create_window(TITLE, url=page, js_api=api,
                                 frameless=True, easy_drag=False, x=0, y=0,
                                 background_color="#f6e2ae", min_size=(960, 600))

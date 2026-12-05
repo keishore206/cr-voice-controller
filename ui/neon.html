@@ -133,41 +133,47 @@ canvas{position:absolute;left:0;top:0;display:block}
 <link rel="stylesheet" href="../web/arena-theme.css">
 </head>
 <body>
-<canvas id="bg"></canvas>
+<a class="skip" href="#type">Skip to the command box</a>
+<canvas id="bg" aria-hidden="true"></canvas>
 
-<div id="frame">
+<!-- landmark wrappers are not positioned, so the absolutely placed parts keep their page coordinates -->
+<section aria-label="Phone screen">
+<div id="frame" role="img" aria-label="Phone screen: the game, or the simulated arena in the web demo">
   <div id="mirrorhint"><b>Connecting phone mirror…</b><span>The phone screen appears here.<br>Keep the phone unlocked.</span></div>
 </div>
-
-<section id="panel">
-  <div id="head">
-    <div id="badge"></div>
-    <div id="status">Action Ready!</div>
-    <div id="brand"><svg viewBox="0 0 24 24" fill="#9fb4ff"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg>Voice to Action</div>
-  </div>
-  <div id="card">
-    <div class="lab"><svg viewBox="0 0 24 24" fill="none" stroke="#b9c6ff" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6"/></svg>VOICE → ACTION</div>
-    <div id="heard">“say a command”</div>
-    <div id="parsed">e.g. MUSKETEER @ behind king</div>
-    <div class="sect">ELIXIR</div>
-    <div id="elx"><div id="bar"></div><div id="elv">0.0</div></div>
-    <div class="sect">HAND</div>
-    <div id="hand"></div>
-    <div id="pill"><svg class="ic" viewBox="0 0 24 24" fill="#c9d4ff"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg><span id="pilltxt">Waiting for a voice command</span><div id="pillok"></div></div>
-  </div>
 </section>
 
-<canvas id="core"></canvas>
-<canvas id="glow"></canvas>
-<div id="cap"><b id="capb">Say a command</b><i id="capi">“musketeer behind the king”</i></div>
-<div id="log"></div>
-<div id="foot">
-  <div id="stats">reaction <b id="sl">—</b><span class="sep">·</span>avg <b id="sa">—</b><span class="sep">·</span>best <b id="sb">—</b><span class="sep">·</span><b id="sn">0</b> deploys<span class="sep">·</span>vision <b id="sv">—</b></div>
-  <div id="nf" title="AI noise filter: DTLN neural denoiser + Silero voice detector"><i></i><span>AI noise filter off</span></div>
-  <div id="wait" class="on"><div class="sw"></div>wait for elixir</div>
-  <input id="type" placeholder="type a command + Enter (backup)" spellcheck="false">
+<main id="panel" aria-label="Voice to action">
+  <h1 class="sr-only">CR Voice: voice to action controller</h1>
+  <div id="head">
+    <div id="badge" aria-hidden="true"></div>
+    <div id="status" role="status" aria-live="polite">Action Ready!</div>
+    <div id="brand"><svg viewBox="0 0 24 24" fill="#9fb4ff" aria-hidden="true" focusable="false"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg>Voice to Action</div>
+  </div>
+  <div id="card">
+    <h2 class="lab"><svg viewBox="0 0 24 24" fill="none" stroke="#b9c6ff" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6"/></svg>VOICE → ACTION</h2>
+    <div id="heard" aria-live="polite" aria-label="Heard">“say a command”</div>
+    <div id="parsed" aria-live="polite">e.g. MUSKETEER @ behind king</div>
+    <h2 class="sect" id="elxh">ELIXIR</h2>
+    <div id="elx"><div id="bar" role="meter" aria-labelledby="elxh" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0"></div><div id="elv" aria-hidden="true">0.0</div></div>
+    <h2 class="sect" id="handh">HAND</h2>
+    <div id="hand" role="group" aria-labelledby="handh"></div>
+    <div id="pill"><svg class="ic" viewBox="0 0 24 24" fill="#c9d4ff" aria-hidden="true" focusable="false"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg><span id="pilltxt" role="status" aria-live="polite">Waiting for a voice command</span><div id="pillok" aria-hidden="true"></div></div>
+  </div>
+</main>
+
+<canvas id="core" aria-hidden="true"></canvas>
+<canvas id="glow" aria-hidden="true"></canvas>
+<div id="cap" aria-hidden="true"><b id="capb">Say a command</b><i id="capi">“musketeer behind the king”</i></div>
+<aside aria-label="Activity"><div id="log" role="log" aria-live="polite"></div></aside>
+<div id="foot" role="contentinfo">
+  <div id="stats">reaction <b id="sl">—</b><span class="sep" aria-hidden="true">·</span>avg <b id="sa">—</b><span class="sep" aria-hidden="true">·</span>best <b id="sb">—</b><span class="sep" aria-hidden="true">·</span><b id="sn">0</b> deploys<span class="sep" aria-hidden="true">·</span>vision <b id="sv">—</b></div>
+  <div id="nf" title="AI noise filter: DTLN neural denoiser + Silero voice detector"><i aria-hidden="true"></i><span>AI noise filter off</span></div>
+  <div id="wait" class="on" role="switch" tabindex="0" aria-checked="true"><div class="sw" aria-hidden="true"></div>wait for elixir</div>
+  <label class="sr-only" for="type">Type a command, then press Enter</label>
+  <input id="type" placeholder="type a command + Enter (backup)" spellcheck="false" autocomplete="off">
 </div>
-<div id="win"><button id="bmin" title="Minimize">—</button><button id="bx" class="x" title="Close">✕</button></div>
+<header><div id="win"><button id="bmin" title="Minimize" aria-label="Minimize">—</button><button id="bx" class="x" title="Close" aria-label="Close">✕</button></div></header>
 
 <script src="../web/vendor/qrcode.js"></script>
 <script src="../web/relay.js"></script>
@@ -668,6 +674,7 @@ function frame() {
     elDrawn = elq;
     segs.forEach((g, i) => { g.style.width = (Math.max(0, Math.min(1, elq - i)) * 100) + "%"; });
     $("elv").textContent = app.el.toFixed(1);
+    $("bar").setAttribute("aria-valuenow", Math.floor(app.el));
   }
   if (THEMED) return;                    // the theme hides the neon canvases: don't spend CPU / GPU drawing them
   if (nFrame % 3 === 1) drawBg(t, S);
@@ -682,7 +689,9 @@ function pollLoop() {
 
 /* ---------------- controls ---------------- */
 $("type").addEventListener("keydown", e => { if (e.key === "Enter") { const v = e.target.value.trim(); e.target.value = ""; if (v && api) api.send(v); else if (v) demoSay(v); } });
-$("wait").addEventListener("click", () => { const on = !$("wait").classList.contains("on"); $("wait").classList.toggle("on", on); if (api) api.set_wait(on); });
+function toggleWait() { const on = !$("wait").classList.contains("on"); $("wait").classList.toggle("on", on); $("wait").setAttribute("aria-checked", on); if (api) api.set_wait(on); }
+$("wait").addEventListener("click", toggleWait);
+$("wait").addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggleWait(); } });
 $("bmin").onclick = () => api && api.minimize();
 $("bx").onclick = () => api ? api.close() : window.close();
 addEventListener("resize", () => { clearTimeout(window._rz); window._rz = setTimeout(layout, 120); });
@@ -713,7 +722,7 @@ function startDemo() {
 
 function attach(a) {
   api = a;
-  api.init().then(d => { DEV = d.dev; $("wait").classList.toggle("on", d.wait); layout(); setInterval(pollLoop, 45); });
+  api.init().then(d => { DEV = d.dev; $("wait").classList.toggle("on", d.wait); $("wait").setAttribute("aria-checked", !!d.wait); layout(); setInterval(pollLoop, 45); });
 }
 window.addEventListener("pywebviewready", () => attach(window.pywebview.api));
 

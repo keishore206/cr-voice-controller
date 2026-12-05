@@ -31,10 +31,10 @@
       background:linear-gradient(180deg,#fffbe9,#f8e6b8);border:3px solid #2b2119;box-shadow:0 5px 0 #2b2119,0 14px 24px rgba(90,60,20,.3);
       color:#2b2119;font:700 13px/1.35 Nunito,"Segoe UI",system-ui,sans-serif;text-align:center}
     #qrp.hide{display:none}
-    #qrp h4{margin:-2px -2px 8px;padding:5px 8px;border-radius:10px;background:linear-gradient(180deg,#e85a45,#d23b2f 55%,#8e1d16);
+    #qrp h2{margin:-2px -2px 8px;padding:5px 8px;border-radius:10px;background:linear-gradient(180deg,#e85a45,#d23b2f 55%,#8e1d16);
       border:2.5px solid #2b2119;font:400 13px "Lilita One","Arial Black",sans-serif;letter-spacing:.08em;color:#fff;
       text-shadow:0 2px 0 rgba(0,0,0,.35);display:flex;justify-content:space-between;align-items:center}
-    #qrp h4 button{background:none;border:0;color:#fff;cursor:pointer;font-size:14px;padding:0 2px}
+    #qrp h2 button{background:none;border:0;color:#fff;cursor:pointer;font-size:14px;padding:0 2px}
     #qrp .qr{display:block;background:#fff;border:3px solid #2b2119;border-radius:10px;padding:6px;line-height:0}
     #qrp .qr svg{width:100%;height:auto}
     #qrp .tip{margin:8px 0 4px;font-size:.92em;color:#5a4632}
@@ -49,11 +49,13 @@
 
   const p = document.createElement("div");
   p.id = "qrp";
-  p.innerHTML = `<h4><span>📱 PHONE MIC</span><button title="Hide (the 📱 button brings it back)">✕</button></h4>
-    <a class="qr" href="${micUrl}" target="_blank" rel="noopener" title="Open the phone page"></a>
+  p.setAttribute("role", "complementary");
+  p.setAttribute("aria-labelledby", "qrph");
+  p.innerHTML = `<h2><span id="qrph"><span aria-hidden="true">📱</span> PHONE MIC</span><button type="button" aria-label="Hide the phone mic panel" title="Hide (the 📱 button brings it back)">✕</button></h2>
+    <a class="qr" href="${micUrl}" target="_blank" rel="noopener" aria-label="QR code: open the phone mic page for room ${room}" title="Open the phone page"></a>
     <div class="tip">Scan with your phone camera<br>works on <b>any</b> Wi-Fi or mobile data</div>
     <div>room <span class="code">${room}</span></div>
-    <div class="st"><i></i><span>connecting…</span></div>
+    <div class="st" role="status" aria-live="polite"><i aria-hidden="true"></i><span>connecting…</span></div>
     <a class="lnk" href="${micUrl}" target="_blank" rel="noopener">${micUrl.replace(/^https?:\/\//, "")}</a>`;
   document.body.appendChild(p);
   try {
@@ -63,10 +65,14 @@
 
   // 📱 toggle in the window bar
   const tog = document.createElement("button");
-  tog.className = "wb"; tog.textContent = "📱 Phone mic"; tog.title = "Use your phone as the microphone (QR code)";
-  const show = on => { p.classList.toggle("hide", !on); try { localStorage.setItem("crv-qr", on ? "1" : "0"); } catch (e) { } };
+  tog.className = "wb"; tog.type = "button"; tog.textContent = "📱 Phone mic"; tog.title = "Use your phone as the microphone (QR code)";
+  tog.setAttribute("aria-controls", "qrp");
+  const show = on => {
+    p.classList.toggle("hide", !on); tog.setAttribute("aria-expanded", on ? "true" : "false");
+    try { localStorage.setItem("crv-qr", on ? "1" : "0"); } catch (e) { }
+  };
   tog.onclick = () => show(p.classList.contains("hide"));
-  $("h4 button", p).onclick = () => show(false);
+  $("h2 button", p).onclick = () => show(false);
   let pref = "1"; try { pref = localStorage.getItem("crv-qr") || "1"; } catch (e) { }
   show(pref === "1");
   const addTog = () => { const w = document.getElementById("win"); if (w && !w.contains(tog)) w.prepend(tog); else if (!w) setTimeout(addTog, 300); };

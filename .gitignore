@@ -27,3 +27,4 @@ device.json
 
 # AI noise filter test output
 tests/noise_out/
+phone_room.txt

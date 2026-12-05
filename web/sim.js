@@ -348,6 +348,7 @@
     const nf = $("nf"); if (!nf) return;
     nf.classList.toggle("on", voiceOn); nf.classList.toggle("voice", voiceOn && speaking);
     nf.classList.toggle("cta", !voiceOn);
+    nf.setAttribute("aria-pressed", voiceOn ? "true" : "false");
     nf.lastChild.innerHTML = !SR ? "Voice needs Chrome / Edge · type below" : voiceOn ? `Mic on${speaking ? " · <b>voice</b>" : " · listening"}` : "<b>Tap to talk</b> · start mic";
   }
   async function startLevel() {
@@ -359,9 +360,14 @@
       setInterval(() => { an.getFloatTimeDomainData(buf); let s = 0; for (const v of buf) s += v * v; micLvl = Math.min(100, Math.sqrt(s / buf.length) * 600); }, 50);
     } catch (e) { /* level meter is optional */ }
   }
-  function bestAlt(r) {                       // first alternative that parses to a command
-    for (let k = 0; k < r.length; k++) if (P().parse(r[k].transcript, DECK).length) return r[k].transcript.trim();
-    return r[0].transcript.trim();
+  function bestAlt(r) {                       // the alternative that makes the clearest full command, snapped to the deck
+    let best = r[0].transcript.trim(), bs = -1;
+    for (let k = 0; k < r.length; k++) {
+      const u = P().understand(r[k].transcript, DECK);
+      const s = (u.complete ? 2 : u.acts.length ? 1 : 0) + (u.snapped ? u.score : 1.01) - k * 0.001;
+      if (s > bs) { bs = s; best = u.acts.length ? u.text : r[k].transcript.trim(); }
+    }
+    return best;
   }
   function startVoice() {
     if (!SR) { ev.push({ t: "log", text: "this browser has no speech recognition - use Chrome or Edge, or type commands" }); chip(); return; }
@@ -445,6 +451,16 @@
     if (new URLSearchParams(location.search).has("auto")) setTimeout(() => autoDemo(demo), 600);   // shareable ?auto link
     $("nf").onclick = startVoice;
     $("nf").title = "Browser speech recognition. The desktop app runs fully offline with an AI noise filter (DTLN + Silero VAD).";
+    // keyboard: the mic chip is a real button, and "M" toggles the mic anywhere outside the text box
+    Object.assign($("nf"), { tabIndex: 0 });
+    $("nf").setAttribute("role", "button");
+    $("nf").setAttribute("aria-label", "Microphone: start or stop listening (shortcut M)");
+    $("nf").addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); startVoice(); } });
+    addEventListener("keydown", e => {
+      if ((e.key === "m" || e.key === "M") && !e.ctrlKey && !e.altKey && !e.metaKey && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) startVoice();
+    });
+    cv.setAttribute("aria-hidden", "true");                 // described by #frame, which it is drawn over
+    $("frame").setAttribute("aria-label", "Simulated training arena: your towers at the bottom, enemy towers at the top, your 4 cards and elixir below. Results are announced in the command panel.");
     const stats = $("stats"); stats.innerHTML = stats.innerHTML.replace("vision", "arena");
     $("type").placeholder = "type a command + Enter";
     $("mirrorhint").style.display = "none";
