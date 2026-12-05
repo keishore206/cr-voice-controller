@@ -66,7 +66,15 @@ public final class ControlService extends Service implements VoiceEngine.Listene
     private volatile long deployT;
     private CommandParser.Action lastPlay;
     private final List<Long> lats = new ArrayList<>();
-    private Thread visionThread, execThread;
+    private Thread visionThread, execThread, aiThread;
+    // AI mode: plays the battle by itself (Training Camp / friendly battles only)
+    volatile boolean aiOn;
+    private Units.Arena arena;
+    private volatile Units units;
+    private BattleAI ai;
+    private final Object touchLock = new Object();             // one drag at a time (AI and voice share the finger)
+    private int aiMoves;
+    private long aiDbgT;
 
     static final class Job {
         final CommandParser.Action a;
@@ -117,10 +125,16 @@ public final class ControlService extends Service implements VoiceEngine.Listene
             return START_NOT_STICKY;
         }
         uiLog("deck: " + String.join(", ", vision.deck()));
+        arena = new Units.Arena(vision.lb, vision.rb, vision.king, vision.lt, vision.rt);
+        ai = new BattleAI(cards, arena);
+        aiOn = prefs.getBoolean("ai", false);
+        if (aiOn) uiLog("🤖 AI mode is ON - it plays by itself in a battle (Training Camp / friendly only)");
         visionThread = new Thread(this::visionLoop, "vision");
         visionThread.start();
         execThread = new Thread(this::execLoop, "exec");
         execThread.start();
+        aiThread = new Thread(this::aiLoop, "ai");
+        aiThread.start();
         new Thread(this::startVoice, "voice-init").start();
         return START_NOT_STICKY;
     }
@@ -151,6 +165,7 @@ public final class ControlService extends Service implements VoiceEngine.Listene
         gen.incrementAndGet();
         if (voice != null) voice.shutdown();
         if (execThread != null) execThread.interrupt();
+        if (aiThread != null) aiThread.interrupt();
         if (grab != null) grab.stop();
         if (model != null) try { model.close(); } catch (Exception ignored) { }
         uiLog("stopped");
@@ -265,6 +280,8 @@ public final class ControlService extends Service implements VoiceEngine.Listene
                 if (f != null) {
                     hand = vision.readHand(f);
                     elixir = vision.readElixir(f);
+                    // troops on the arena (AI mode); not while our own drag shows the red "no drop" zone
+                    if (aiOn && arena != null && SystemClock.uptimeMillis() - deployT > 550) units = Units.detect(f, arena);
                     visionT = SystemClock.uptimeMillis();
                     uiState();
                 }
@@ -363,8 +380,11 @@ public final class ControlService extends Service implements VoiceEngine.Listene
         float[] tgt = vision.point(a.pos, card != null && cards.canGoAnywhere(card));
         float sx = vision.slots[slot][0] * scr[0], sy = vision.slots[slot][1] * scr[1];
         float tx = tgt[0] * scr[0], ty = tgt[1] * scr[1];
-        boolean ok = acc.deploy(sx, sy, tx, ty, prefs.getBoolean("drag", true));
-        deployT = SystemClock.uptimeMillis();
+        boolean ok;
+        synchronized (touchLock) {
+            ok = acc.deploy(sx, sy, tx, ty, prefs.getBoolean("drag", true));
+            deployT = SystemClock.uptimeMillis();
+        }
         long ms = deployT - j.t0;
         if (!ok) { fail(label, "the touch was cancelled"); return; }
         lastPlay = a;
@@ -375,6 +395,76 @@ public final class ControlService extends Service implements VoiceEngine.Listene
         acc.flash(GlowView.DONE);
         acc.ring(tx, ty);
         pill(String.format(Locale.US, "✓ %s · %d ms", label.toUpperCase(Locale.US), ms), GlowView.DONE, 2200);
+    }
+
+    // ---------- AI mode ----------
+    /** Turn AI mode on / off (MainActivity switch, adb test hook). Saved, so it survives a restart. */
+    static void setAi(Context c, boolean on) {
+        c.getSharedPreferences("crvoice", MODE_PRIVATE).edit().putBoolean("ai", on).apply();
+        ControlService s = inst;
+        if (s == null) return;
+        s.aiOn = on;
+        uiLog(on ? "🤖 AI mode ON - it plays by itself during a battle (Training Camp / friendly only)" : "🤖 AI mode OFF");
+        s.pill(on ? "🤖 AI mode ON - I'll play the battle" : "🤖 AI mode OFF", on ? GlowView.DONE : GlowView.WAIT, 2500);
+    }
+
+    /**
+     * Every ~200 ms while AI mode is on and a battle is on screen: perceive (hand, elixir, troops) -> decide -> drag.
+     * It never taps outside the arena and the card bar, never touches menus, and stops by itself when the battle ends.
+     */
+    private void aiLoop() {
+        boolean wasInBattle = false;
+        long noBattleSince = 0;
+        while (running) {
+            try { Thread.sleep(200); } catch (InterruptedException e) { return; }
+            if (!aiOn || ai == null) { wasInBattle = false; continue; }
+            CrAccessibility acc = acc();
+            if (acc == null || !acc.gameInFront() || grab == null) continue;
+            long now = SystemClock.uptimeMillis();
+            boolean battle = inBattle() && now - visionT < 1000;
+            if (!battle) {
+                if (wasInBattle && noBattleSince == 0) noBattleSince = now;
+                if (wasInBattle && now - noBattleSince > 3000) {
+                    uiLog(String.format(Locale.US, "🤖 battle over - AI played %d cards; it waits for the next battle (it never starts one)", aiMoves));
+                    pill("🤖 battle over · " + aiMoves + " cards played", GlowView.DONE, 4000);
+                    wasInBattle = false;
+                    aiMoves = 0;
+                }
+                continue;
+            }
+            if (!wasInBattle) {
+                wasInBattle = true;
+                uiLog("🤖 battle found - AI is playing");
+                pill("🤖 AI is playing", GlowView.DONE, 2000);
+            }
+            noBattleSince = 0;
+            if (now - aiDbgT > 2000) {                              // what the AI sees (logcat, for tuning)
+                aiDbgT = now;
+                android.util.Log.d("CRVoice", String.format(Locale.US, "ai sees %s | hand %s | elixir %.1f", units,
+                        java.util.Arrays.toString(hand), elixir));
+            }
+            if (visionT < deployT + 300) continue;                  // hand not re-read since the last card
+            BattleAI.Move m = ai.decide(hand.clone(), elixir, units, now);
+            if (m == null) continue;
+            String card = hand[m.slot];
+            if (card == null || !card.equals(m.card)) continue;      // hand changed meanwhile
+            int[] scr = acc.screenSize();
+            float sx = vision.slots[m.slot][0] * scr[0], sy = vision.slots[m.slot][1] * scr[1];
+            float tx = m.x * scr[0], ty = m.y * scr[1];
+            boolean ok;
+            synchronized (touchLock) {
+                ok = acc.deploy(sx, sy, tx, ty, prefs.getBoolean("drag", true));
+                deployT = SystemClock.uptimeMillis();
+            }
+            Units u = units;
+            if (!ok) { uiLog("🤖 the touch was cancelled: " + m); continue; }
+            aiMoves++;
+            uiLog(String.format(Locale.US, "🤖 AI %s  | elixir %.1f | sees %d enemy, %d own", m, elixir,
+                    u == null ? 0 : u.enemy.size(), u == null ? 0 : u.mine.size()));
+            acc.flash(GlowView.DONE);
+            acc.ring(tx, ty);
+            pill("🤖 " + m.why, GlowView.DONE, 2000);
+        }
     }
 
     /** Learn the 4 cards in hand right now under the given names (empty = skip). */

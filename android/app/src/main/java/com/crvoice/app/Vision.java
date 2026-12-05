@@ -222,12 +222,13 @@ public final class Vision {
             case "behind king": x = cx; y = king[1] + 0.38f * span; break;
             case "front king": x = cx; y = king[1] - 0.35f * span; break;
             case "king": x = cx; y = king[1]; break;
-            case "enemy left tower": x = lx; y = 2 * river - tower; break;
-            case "enemy right tower": x = rx; y = 2 * river - tower; break;
-            case "enemy king": x = cx; y = 2 * river - king[1]; break;
-            case "enemy left": x = lx; y = 2 * river - (river + 0.4f * span); break;
-            case "enemy right": x = rx; y = 2 * river - (river + 0.4f * span); break;
-            case "enemy middle": x = cx; y = 2 * river - (river + 0.45f * span); break;
+            // the enemy half is drawn ~1.5x taller than yours (camera angle), see Units.Arena
+            case "enemy left tower": x = lx; y = river - 1.57f * span; break;
+            case "enemy right tower": x = rx; y = river - 1.57f * span; break;
+            case "enemy king": x = cx; y = river - 1.385f * (king[1] - river); break;
+            case "enemy left": x = lx; y = river - 0.4f * 1.57f * span; break;
+            case "enemy right": x = rx; y = river - 0.4f * 1.57f * span; break;
+            case "enemy middle": x = cx; y = river - 0.45f * 1.57f * span; break;
             default: x = cx; y = river + 0.45f * span;                      // middle
         }
         if (!spell && y < river + 0.25f * span) {          // troops can't go on the river / enemy side

@@ -134,6 +134,14 @@ public final class MainActivity extends Activity implements ControlService.Ui {
         p3.addView(hint("START asks to record the screen (choose \"Entire screen\"): the app reads which cards are in "
                 + "your hand and your elixir. Nothing is saved or sent anywhere. Then it opens Clash Royale."));
 
+        // ---- AI mode ----
+        LinearLayout pai = panel(col, "🤖 AI MODE");
+        pai.addView(aiSwitch());
+        pai.addView(hint("The AI watches the arena (enemy troops by their red health bars, yours by blue, your hand and "
+                + "elixir), defends the lane they attack, spells swarms, and builds Giant pushes with support behind. "
+                + "It only plays during a battle you started - it never taps menus or starts a match. "
+                + "Training Camp and friendly battles only: bots are not allowed in ranked play."));
+
         // ---- options ----
         LinearLayout p4 = panel(col, "OPTIONS");
         p4.addView(toggleRow("Drag the card to the spot (off: tap card, then tap spot)", "drag"));
@@ -429,13 +437,38 @@ public final class MainActivity extends Activity implements ControlService.Ui {
         return e;
     }
 
+    /** AI mode switch: asks once for confirmation (Training Camp / friendly battles only). */
+    private View aiSwitch() {
+        Switch s = (Switch) toggleRow("AI plays the battle by itself", "ai");
+        s.setChecked(prefs.getBoolean("ai", false));
+        s.setTextSize(16);
+        s.setTypeface(display);
+        s.setOnCheckedChangeListener((v, on) -> {
+            if (!on) { ControlService.setAi(this, false); return; }
+            if (prefs.getBoolean("ai_ok", false)) { ControlService.setAi(this, true); return; }
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Turn on AI mode?")
+                    .setMessage("The AI will play your cards by itself during a battle.\n\nUse it in Training Camp or "
+                            + "friendly battles only. Supercell does not allow bots in ranked / ladder matches, and it "
+                            + "would be unfair to other players.")
+                    .setPositiveButton("Training Camp only - turn on", (d, w) -> {
+                        prefs.edit().putBoolean("ai_ok", true).apply();
+                        ControlService.setAi(this, true);
+                    })
+                    .setNegativeButton("Cancel", (d, w) -> v.setChecked(false))
+                    .setOnCancelListener(d -> v.setChecked(false))
+                    .show();
+        });
+        return s;
+    }
+
     private View toggleRow(String label, String key) {
         Switch s = new Switch(this);
         s.setText(label);
         s.setTextColor(INK);
         s.setTypeface(body);
         s.setTextSize(14);
-        s.setChecked(prefs.getBoolean(key, true));
+        s.setChecked(prefs.getBoolean(key, !"ai".equals(key)));
         s.setPadding(0, (int) (8 * dp), 0, (int) (8 * dp));
         int[][] st = {{android.R.attr.state_checked}, {}};
         s.setThumbTintList(new ColorStateList(st, new int[]{0xffffffff, 0xfffff6dc}));
