@@ -132,6 +132,7 @@ canvas{position:absolute;left:0;top:0;display:block}
 #win button:hover{background:rgba(70,80,170,.6);color:#fff}
 #win button.x:hover{background:#c0304e}
 </style>
+<!-- "Clash of Commits" theme + phone mic over QR, shared with the web demo (web/build.py rewrites the ../web/ paths) -->
 <link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="arena-theme.css">
 </head>
@@ -172,13 +173,13 @@ canvas{position:absolute;left:0;top:0;display:block}
 </div>
 <div id="win"><button id="bmin" title="Minimize">—</button><button id="bx" class="x" title="Close">✕</button></div>
 
-<script src="cards.js"></script>
-<script src="parser.js"></script>
-<script src="sim.js"></script>
 <script src="vendor/qrcode.js"></script>
 <script src="relay.js"></script>
 <script src="remote.js"></script>
 <script src="arena-theme.js"></script>
+<script src="cards.js"></script>
+<script src="parser.js"></script>
+<script src="sim.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -547,7 +548,9 @@ function setPill(text, kind) {
 const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 function prettyLabel(l) { return cap(l.replace(/_/g, " ").replace(" -> ", " → ")); }
 
+const deskSubs = new Set();              // CRDesk.run() listeners (phone mic results)
 function onEvent(e, t) {
+  for (const f of deskSubs) { try { f(e); } catch (x) { } }
   app.lastActivity = t;
   if (e.t === "partial") {
     const ci = $("capi");
@@ -673,9 +676,11 @@ function frame() {
     segs.forEach((g, i) => { g.style.width = (Math.max(0, Math.min(1, elq - i)) * 100) + "%"; });
     $("elv").textContent = app.el.toFixed(1);
   }
+  if (THEMED) return;                    // the theme hides the neon canvases: don't spend CPU / GPU drawing them
   if (nFrame % 3 === 1) drawBg(t, S);
   drawSphere(t, dt);
 }
+const THEMED = getComputedStyle($("core")).display === "none";
 function pollLoop() {
   if (!api || polling) return;
   polling = true;
@@ -718,6 +723,47 @@ function attach(a) {
   api.init().then(d => { DEV = d.dev; $("wait").classList.toggle("on", d.wait); layout(); setInterval(pollLoop, 45); });
 }
 window.addEventListener("pywebviewready", () => attach(window.pywebview.api));
+
+/* Phone mic (web/remote.js) -> the real controller: send the text like a spoken command, then collect what happened
+   from the event stream until every play in it is deployed / refused. */
+const TERMINAL = /DEPLOYED|^not played|NOT IN HAND|skipped|did not accept/;
+window.CRDesk = {
+  run(text, src) {
+    return new Promise(resolve => {
+      const out = { command: text, understood: null, ok: false, results: [] };
+      if (!api) { out.understood = "(controller not ready)"; return resolve(out); }
+      let plays = -1, done = 0, fin = false, to = null;
+      const finish = () => {
+        if (fin) return; fin = true; deskSubs.delete(f); clearTimeout(to);
+        out.ok = plays > 0 ? out.results.some(r => r.deployed) : plays === 0;
+        resolve(out);
+      };
+      const f = e => {
+        if (e.t === "heard" && out.understood == null && e.text === text) {
+          out.understood = e.desc;
+          plays = e.ok ? e.desc.split("→").filter(s => !/^\s*CANCEL\s*$/.test(s)).length : 0;
+          if (!e.ok || plays === 0) finish();
+        } else if (e.t === "act" && out.understood != null) {
+          const st = String(e.status).replace(/\s+/g, " ").trim(), label = prettyLabel(e.label);
+          const prev = out.results.find(r => r.action === label && !TERMINAL.test(r.status));
+          const r = prev || { action: label };
+          r.status = st; r.deployed = /DEPLOYED/.test(st);
+          if (!prev) out.results.push(r);
+          if (TERMINAL.test(st) && ++done >= plays) finish();
+        }
+      };
+      deskSubs.add(f);
+      to = setTimeout(finish, 25000);
+      if (src) onEvent({ t: "log", text: `${src}: “${text}”` }, now());
+      api.send(text);
+    });
+  },
+  state() {
+    const hand = (app.hand || []).map(h => h ? String(h.name).toLowerCase() : null).filter(Boolean);
+    return { hand, next: null, elixir: Math.round((app.el || 0) * 10) / 10, deck: null, towers: null };
+  },
+  log(text) { onEvent({ t: "log", text }, now()); },
+};
 layout();
 setPill("Waiting for a voice command", "idle");
 $("capi").textContent = "try: “musketeer behind the king”";

@@ -1,18 +1,27 @@
 /*
- * Laptop side of the QR remote (arena page). Shows a QR code for mic.html?room=CODE; any phone that scans it - on any
- * network - speaks commands that are played here in the arena, and gets the result back (relay.js).
+ * Laptop side of the QR remote. Shows a QR code for mic.html?room=CODE; any phone that scans it - on any network -
+ * speaks commands, and gets the result back (relay.js). Two backends:
+ *   web demo     -> window.CRSim  (web/sim.js: simulated arena)
+ *   desktop app  -> window.CRDesk (ui/neon.html: the real controller that plays the card on the phone)
+ * The desktop app opens the page from disk, so its QR code points at the hosted phone page.
  */
 "use strict";
 (function () {
+  const HOSTED = "https://keishore206.github.io/cr-voice-controller/";
   const Q = new URLSearchParams(location.search);
-  if (Q.has("embed") || !window.CRRelay || !window.CRSim) return;
+  if (Q.has("embed") || !window.CRRelay) return;
+  if (document.readyState !== "complete") { addEventListener("load", start); return; }
+  start();
+  function start() {
+  const backend = () => window.CRSim || window.CRDesk || null;
+  if (!backend()) return;
   const $ = (s, el = document) => el.querySelector(s);
   let room = CRRelay.clean(Q.get("room"));
   if (!room) { try { room = CRRelay.clean(sessionStorage.getItem("crv-room")); } catch (e) { } }
   if (!room) room = CRRelay.newRoom();
   try { sessionStorage.setItem("crv-room", room); } catch (e) { }
   const me = "laptop-" + CRRelay.uid();
-  const micUrl = new URL("mic.html?room=" + room, location.href).href;
+  const micUrl = new URL("mic.html?room=" + room, location.protocol === "file:" ? HOSTED : location.href).href;
   const phones = new Map();                      // phone id -> last seen
   let net = "connecting";
 
@@ -84,24 +93,27 @@
     tog.textContent = n ? `📱 Phone mic · ${n}` : "📱 Phone mic";
   }
   const flash = () => { p.classList.remove("flash"); void p.offsetWidth; p.classList.add("flash"); };
-  const brief = s => ({ hand: s.hand, next: s.next, elixir: s.elixir, enemy: s.towers.enemy, crowns: s.crowns });
+  const brief = s => ({ hand: s.hand, next: s.next, elixir: s.elixir, enemy: s.towers ? s.towers.enemy : null, crowns: s.crowns });
 
   const relay = CRRelay.connect(room, me, async m => {
     if (!m.from || !/^phone-/.test(m.from)) return;
+    const B = backend();
     const seenBefore = phones.has(m.from);
     phones.set(m.from, Date.now()); paint();
     if (m.t === "join" || m.t === "ping") {
-      if (!seenBefore) { CRSim.log("📱 phone connected (room " + room + ")"); flash(); }
-      relay.send(Object.assign({ t: "hello", to: m.from, deck: CRSim.state().deck }, brief(CRSim.state())));
+      if (!seenBefore) { B.log("📱 phone connected (room " + room + ")"); flash(); }
+      const s = B.state();
+      relay.send(Object.assign({ t: "hello", to: m.from, deck: s.deck }, brief(s)));
     } else if (m.t === "cmd" && m.text) {
       flash();
-      const r = await CRSim.run(String(m.text).slice(0, 200), "📱 phone");
+      const r = await B.run(String(m.text).slice(0, 200), "📱 phone");
       relay.send(Object.assign({
         t: "res", to: m.from, cid: m.cid, command: r.command, understood: r.understood, ok: r.ok,
         results: r.results.map(x => ({ action: x.action, status: x.status, deployed: x.deployed })),
-      }, brief(r.state)));
+      }, brief(r.state || B.state())));
     }
   }, s => { net = s; paint(); });
   paint();
   window.CRRemote = { room, micUrl, relay };
+  }
 })();
