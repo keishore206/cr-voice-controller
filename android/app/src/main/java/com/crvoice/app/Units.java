@@ -70,7 +70,8 @@ public final class Units {
         Units out = new Units(f.t);
         final int W = f.w / 2, H = f.h / 2;
         boolean[] red = new boolean[W * H], blue = new boolean[W * H];
-        int y0 = (int) (0.085f * H), y1 = (int) (0.835f * H), x0 = (int) (0.02f * W), x1 = (int) (0.98f * W);
+        // x: the crown counter / tower-fall banners sit on the screen edges, troops never do
+        int y0 = (int) (0.085f * H), y1 = (int) (0.835f * H), x0 = (int) (0.05f * W), x1 = (int) (0.93f * W);
         float rLo = a.river - 0.02f, rHi = a.river + 0.02f;
         for (int y = y0; y < y1; y++) {
             float ny = y / (float) H;

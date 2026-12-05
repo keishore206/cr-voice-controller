@@ -447,7 +447,7 @@ public final class ControlService extends Service implements VoiceEngine.Listene
             BattleAI.Move m = ai.decide(hand.clone(), elixir, units, now);
             if (m == null) continue;
             String card = hand[m.slot];
-            if (card == null || !card.equals(m.card)) continue;      // hand changed meanwhile
+            if (card != null && !card.equals(m.card)) continue;      // hand changed meanwhile (null = greyed card the AI remembers)
             int[] scr = acc.screenSize();
             float sx = vision.slots[m.slot][0] * scr[0], sy = vision.slots[m.slot][1] * scr[1];
             float tx = m.x * scr[0], ty = m.y * scr[1];

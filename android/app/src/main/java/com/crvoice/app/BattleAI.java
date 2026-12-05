@@ -53,6 +53,11 @@ public final class BattleAI {
     private long tankT = -1, lastMoveT = -100000, spellTowerT = -100000;
     private int tankLane = -1, attackLane = -1, lastEnemyLane = -1;
     private final List<Units> recent = new ArrayList<>();
+    // a slot keeps its card until it is played: the game greys out cards we can't afford and the template
+    // matcher can't read a grey card, so remember what each slot holds
+    private final String[] known = new String[4];
+    private final long[] playedT = {-100000, -100000, -100000, -100000};
+    private long startT = -1;
 
     public BattleAI(Cards cards, Units.Arena a) {
         this.cards = cards;
@@ -167,16 +172,26 @@ public final class BattleAI {
 
     // ---------------------------------------------------------------- the decision
     /** One tick. Returns a move, or null to wait. hand: 4 card names (null = unknown). */
-    public Move decide(String[] hand, float elixir, Units u, long now) {
+    public Move decide(String[] seen, float elixir, Units u, long now) {
+        if (startT < 0) startT = now;
         if (u != null) { recent.add(u); while (recent.size() > 6) recent.remove(0); }
+        String[] hand = new String[4];
+        for (int i = 0; i < 4; i++) {
+            if (seen[i] != null && now - playedT[i] > 1200) known[i] = seen[i];
+            hand[i] = seen[i] != null ? seen[i] : now - playedT[i] > 1200 ? known[i] : null;
+        }
         if (now - lastMoveT < 900) return null;                          // let the last card land and the hand refresh
         List<Units.Unit> enemies = merged(true, now), mine = merged(false, now);
         Move m = defend(hand, elixir, enemies, mine, now);
+        if (m == SAVE) return null;                                      // saving elixir for the right answer
         if (m == null) m = punish(hand, elixir, enemies, now);
         if (m == null) m = attack(hand, elixir, enemies, mine, now);
-        if (m != null) lastMoveT = now;
+        if (m != null) { lastMoveT = now; playedT[m.slot] = now; known[m.slot] = null; }
         return m;
     }
+
+    /** defend() result meaning "a threat is coming and the right card needs more elixir: spend nothing now". */
+    static final Move SAVE = new Move(-1, "", 0, 0, "save");
 
     Move defend(String[] hand, float elixir, List<Units.Unit> enemies, List<Units.Unit> mine, long now) {
         Threat[] th = {threat(0, enemies), threat(1, enemies)};
@@ -191,6 +206,10 @@ public final class BattleAI {
                 && !(urgent && minesNear(l, mine, t.nearestY, 0.12f) == 0)) return null;
         int slot;
         Move m = null;
+        // swarm coming and a small spell in hand that we can't afford yet: save for it (piecemeal troops just die)
+        if (t.cluster >= 3 && slotOf(hand, SMALL_SPELLS, elixir, false) < 0 && (slot = slotOf(hand, SMALL_SPELLS, elixir, true)) >= 0
+                && cards.cost(hand[slot]) - elixir < 2.2f && !(urgent && minesNear(l, mine, t.nearestY, 0.15f) == 0 && elixir >= 5))
+            return SAVE;
         // swarm -> small spell on the clump
         if (t.cluster >= 3 && (slot = slotOf(hand, SMALL_SPELLS, elixir, false)) >= 0)
             m = spell(hand, slot, t.cx, t.cy + 0.01f, String.format(Locale.US, "defend %s: %d enemies clumped - %s on them", side(l), t.cluster, hand[slot]));
@@ -198,7 +217,7 @@ public final class BattleAI {
             m = spell(hand, slot, t.cx, t.cy, String.format(Locale.US, "defend %s: %d enemies clumped - %s", side(l), t.cluster, hand[slot]));
         if (m == null) {
             float ey = t.nearestY < 0 ? a.river : t.nearestY;
-            boolean single = t.ours + t.coming <= 2;
+            boolean single = t.ours + t.coming <= 2 && t.cluster < 3;   // melee is for a lone attacker, never a swarm
             // a big single unit (tank) close to us -> high-damage melee in front of it; else ranged behind the tower
             if (single && (slot = slotWhere(hand, elixir, this::isMelee)) >= 0)
                 m = troop(hand, slot, laneX(l), Math.max(ey + 0.3f * span, a.river + 0.35f * span),
@@ -262,8 +281,9 @@ public final class BattleAI {
             spellTowerT = now;
             return spell(hand, slot, laneX(tl), a.enemyTowerY, String.format(Locale.US, "attack %s: %s on the tower", side(tl), hand[slot]));
         }
-        // 3. start a push: tank at the back of the lane (builds elixir while it walks)
-        if (elixir >= 8.5f && sinceTank > 14000 && (slot = slotWhere(hand, elixir, this::isTank)) >= 0) {
+        // 3. start a push: tank at the back of the lane (builds elixir while it walks); not in the first 20 s,
+        //    when the opponent usually shows a push first
+        if (elixir >= (now - startT < 20000 ? 9.5f : 8.5f) && sinceTank > 14000 && (slot = slotWhere(hand, elixir, this::isTank)) >= 0) {
             tankT = now; tankLane = l;
             return troop(hand, slot, laneX(l) + (a.cx - laneX(l)) * 0.3f, a.kingY, String.format(Locale.US, "attack %s: %s from the back", side(l), hand[slot]));
         }
