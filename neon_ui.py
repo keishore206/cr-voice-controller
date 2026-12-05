@@ -1,5 +1,6 @@
 """
-Neon "AI command center" window (default UI).
+"AI command center" window (default UI), in the Clash of Commits theme (web/theme.css + web/arena-theme.css),
+with the phone mic: scan the QR code and speak into the phone, the command is played like a spoken one.
   left : the phone mirror (scrcpy) docked inside a glowing frame
   right: voice -> action panel (heard text, parsed command, elixir, hand, last result)
   below: animated AI sphere (idle / listening / processing / executing / standby) + voice waveform
@@ -8,6 +9,7 @@ The page is ui/neon.html (canvas + CSS) shown with pywebview (Edge WebView2, bui
 import ctypes
 import ctypes.wintypes as wt
 import os
+import pathlib
 import queue
 import re
 import sys
@@ -179,9 +181,12 @@ class Api:
 
 def run(ctl):
     api = Api(ctl)
-    win = webview.create_window(TITLE, url=os.path.join(HERE, "ui", "neon.html"), js_api=api,
+    # file:// URL on purpose: a plain path makes pywebview serve ui/ over its own http server, and the page then
+    # cannot reach the shared theme + phone-mic files in web/ (../web/...)
+    page = pathlib.Path(HERE, "ui", "neon.html").as_uri()
+    win = webview.create_window(TITLE, url=page, js_api=api,
                                 frameless=True, easy_drag=False, x=0, y=0,
-                                background_color="#04050d", min_size=(960, 600))
+                                background_color="#f6e2ae", min_size=(960, 600))
     api._win = win
 
     def to_front():

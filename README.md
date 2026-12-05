@@ -129,6 +129,8 @@ Places: left/right bridge, middle/center, left, right, left/right tower, behind 
 
 No mic? Type the same command in the box at the bottom right. `run.bat --adb` taps over USB only. Every voice event and result is logged to `voice_log.txt`.
 
+**Phone as the microphone:** the window shows a QR code (📱 Phone mic). Scan it with any phone, on any network; the phone page opens on the hosted site, you tap the mic and speak, and the command is played on the game phone exactly like a spoken one. The result comes back to the phone. Only the recognised text travels (through the same relay as the web demo), never audio. The window uses the same "Clash of Commits" theme as the web demo (`web/theme.css`, `web/arena-theme.css`).
+
 ### Wireless (no cable)
 Laptop and phone on the same Wi-Fi, then on the phone: **Developer options → Wireless debugging → ON**.
 - `run.bat pair`: finds the phone (or switches a USB-connected phone to Wi-Fi), pairs it with the 6-digit code if needed, and saves it to `device.json`.

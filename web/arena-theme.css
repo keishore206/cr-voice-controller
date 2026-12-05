@@ -9,6 +9,8 @@ body{color:var(--ink)!important;font-family:var(--body)!important;font-weight:70
   box-shadow:0 0 0 4px var(--ink),0 10px 0 4px rgba(43,33,25,.55),0 22px 40px rgba(90,60,20,.35),inset 0 0 0 6px var(--wood2)!important}
 #frame::before{padding:5px!important;background:linear-gradient(160deg,#ffe28a,#e8961c 35%,#a8620c 60%,#ffd75e 85%,#e8961c)!important}
 #frame::after{inset:-9px!important;border:3px solid rgba(43,33,25,.35)!important;border-radius:calc(var(--f)*2.4)!important}
+#mirrorhint{color:#ffe9b8!important;font-weight:800}
+#mirrorhint b{color:#fff6dc!important;font-family:var(--display);font-weight:400;letter-spacing:.02em}
 #frame .nub{background:linear-gradient(var(--wood),var(--wood2))!important;box-shadow:0 0 0 2px var(--ink)!important}
 
 /* command panel -> parchment board */
@@ -66,6 +68,12 @@ body{color:var(--ink)!important;font-family:var(--body)!important;font-weight:70
 #nf.cta i,#nf.voice i{background:var(--leaf)!important;box-shadow:none!important}
 #nf b{color:var(--ink)!important}
 #log{color:var(--ink2)!important;font-weight:800}
+#win{gap:.6em;align-items:center}
+#win .wb{width:auto;height:2.3em;padding:0 1em;border-radius:.8em;border:2.5px solid var(--ink);color:#fff;cursor:pointer;
+  background:linear-gradient(180deg,#ffd75e,#ffc23a 45%,#e8961c);box-shadow:0 3px 0 var(--ink),inset 0 2px 0 rgba(255,255,255,.5);
+  font:400 .95em var(--display);letter-spacing:.02em;text-shadow:0 2px 0 rgba(90,45,0,.55);display:flex;align-items:center;gap:.4em;
+  text-decoration:none;white-space:nowrap}
+#win .wb:active{transform:translateY(2px);box-shadow:0 1px 0 var(--ink)}
 #win button:not(.wb){background:var(--parch)!important;border:2.5px solid var(--ink)!important;color:var(--ink)!important;box-shadow:0 3px 0 var(--ink)}
 
 /* the crest that replaces the orb */

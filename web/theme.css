@@ -1,7 +1,7 @@
 /* "Clash of Commits" theme: warm sand + parchment, chunky ink lettering, gold / crimson banners, stone and wood.
    Original artwork (CSS + inline SVG) - no game assets. Shared by index, mic, agent and the arena page. */
+@import url("vendor/lilita-font.css");
 @import url("https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap");
-@font-face{font-family:"Lilita One";src:url("vendor/LilitaOne-Regular.ttf") format("truetype");font-display:swap}
 
 :root{
   --sand:#f6e2ae; --sand2:#eccb82; --sand3:#dcae5c;
