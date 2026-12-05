@@ -109,6 +109,24 @@ public final class CrAccessibility extends AccessibilityService {
         return ok.get();
     }
 
+    /** One tap (pixel coordinates); blocks until done. Used by AI mode to start a Training Camp match. */
+    public boolean tapAt(float x, float y) {
+        CountDownLatch done = new CountDownLatch(1);
+        AtomicBoolean ok = new AtomicBoolean(false);
+        main.post(() -> {
+            try {
+                boolean sent = dispatchGesture(tap(x, y), new GestureResultCallback() {
+                    @Override public void onCompleted(GestureDescription g) { ok.set(true); done.countDown(); }
+
+                    @Override public void onCancelled(GestureDescription g) { done.countDown(); }
+                }, null);
+                if (!sent) done.countDown();
+            } catch (Exception e) { done.countDown(); }
+        });
+        try { done.await(2, TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+        return ok.get();
+    }
+
     private void dragGesture(float sx, float sy, float tx, float ty, CountDownLatch done, AtomicBoolean ok) {
         Path hold = new Path();
         hold.moveTo(sx, sy);

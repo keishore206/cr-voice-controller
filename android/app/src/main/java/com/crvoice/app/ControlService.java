@@ -75,6 +75,12 @@ public final class ControlService extends Service implements VoiceEngine.Listene
     private final Object touchLock = new Object();             // one drag at a time (AI and voice share the finger)
     private int aiMoves;
     private long aiDbgT;
+    // AI mode starts a Training Camp match by itself (☰ -> Training Camp -> OK), one match per request
+    volatile boolean wantMatch;
+    private UiCheck uiCheck;
+    private long autoT;
+    private int autoSteps;
+    public static final String EXTRA_MATCH = "match";
 
     static final class Job {
         final CommandParser.Action a;
@@ -118,7 +124,9 @@ public final class ControlService extends Service implements VoiceEngine.Listene
             cards = Cards.load(this);
             parser = new CommandParser(cards);
             vision = new Vision(this);
-            if (data != null) grab = new ScreenGrabber(this, code, data, () -> uiLog("screen capture stopped"));
+            try { uiCheck = new UiCheck(this); } catch (Exception e) { uiLog("menu recogniser not available: " + e); }
+            wantMatch = intent != null && intent.getBooleanExtra(EXTRA_MATCH, false);
+            if (data != null) grab = new ScreenGrabber(this, code, data, this::captureLost);
         } catch (Exception e) {
             uiLog("start failed: " + e);
             stopSelf();
@@ -282,7 +290,7 @@ public final class ControlService extends Service implements VoiceEngine.Listene
                     elixir = vision.readElixir(f);
                     // troops on the arena (AI mode); not while our own drag shows the red "no drop" zone
                     if (aiOn && arena != null && SystemClock.uptimeMillis() - deployT > 550) units = Units.detect(f, arena);
-                    visionT = SystemClock.uptimeMillis();
+                    visionT = f.t;                        // when the frame was captured: a dead capture is not "fresh"
                     uiState();
                 }
             }
@@ -404,6 +412,8 @@ public final class ControlService extends Service implements VoiceEngine.Listene
         ControlService s = inst;
         if (s == null) return;
         s.aiOn = on;
+        s.wantMatch = on;                                          // switching AI on = "go and play a match"
+        s.autoSteps = 0;
         uiLog(on ? "🤖 AI mode ON - it plays by itself during a battle (Training Camp / friendly only)" : "🤖 AI mode OFF");
         s.pill(on ? "🤖 AI mode ON - I'll play the battle" : "🤖 AI mode OFF", on ? GlowView.DONE : GlowView.WAIT, 2500);
     }
@@ -419,9 +429,10 @@ public final class ControlService extends Service implements VoiceEngine.Listene
             try { Thread.sleep(200); } catch (InterruptedException e) { return; }
             if (!aiOn || ai == null) { wasInBattle = false; continue; }
             CrAccessibility acc = acc();
-            if (acc == null || !acc.gameInFront() || grab == null) continue;
+            if (acc == null || !acc.gameInFront() || grab == null || grab.stopped) continue;
             long now = SystemClock.uptimeMillis();
             boolean battle = inBattle() && now - visionT < 1000;
+            if (!battle && wantMatch) autoStartMatch(acc, now);
             if (!battle) {
                 if (wasInBattle && noBattleSince == 0) noBattleSince = now;
                 if (wasInBattle && now - noBattleSince > 3000) {
@@ -434,6 +445,9 @@ public final class ControlService extends Service implements VoiceEngine.Listene
             }
             if (!wasInBattle) {
                 wasInBattle = true;
+                wantMatch = false;
+                autoSteps = 0;
+                ai = new BattleAI(cards, arena);                     // fresh memory for every battle
                 uiLog("🤖 battle found - AI is playing");
                 pill("🤖 AI is playing", GlowView.DONE, 2000);
             }
@@ -467,6 +481,47 @@ public final class ControlService extends Service implements VoiceEngine.Listene
         }
     }
 
+    /**
+     * Start a Training Camp match: ☰ -> Training Camp -> OK. It only taps when the screen is recognised exactly
+     * (UiCheck); on any other screen (battle, results, popups, the ranked Battle screen) it does nothing and waits.
+     */
+    private void autoStartMatch(CrAccessibility acc, long now) {
+        if (uiCheck == null || now - autoT < 1800) return;
+        Vision.Frame f = grab.grab();
+        if (f == null || now - f.t > 1500) return;
+        UiCheck.Screen s = uiCheck.detect(f);
+        float[] tap = s == UiCheck.Screen.MAIN_MENU ? UiCheck.TAP_MENU : s == UiCheck.Screen.MENU_OPEN ? UiCheck.TAP_TRAINING
+                : s == UiCheck.Screen.TRAINING_DIALOG ? UiCheck.TAP_OK : null;
+        if (tap == null) return;
+        autoT = now;
+        if (++autoSteps > 12) {
+            wantMatch = false;
+            uiLog("🤖 could not start Training Camp by itself - start it yourself (☰ → Training Camp → OK), the AI then plays");
+            pill("🤖 start Training Camp yourself - I'll play it", GlowView.WAIT, 4000);
+            return;
+        }
+        String what = s == UiCheck.Screen.MAIN_MENU ? "opening the ☰ menu" : s == UiCheck.Screen.MENU_OPEN ? "choosing Training Camp" : "OK - starting the training match";
+        int[] scr = acc.screenSize();
+        boolean ok;
+        synchronized (touchLock) { ok = acc.tapAt(tap[0] * scr[0], tap[1] * scr[1]); }
+        uiLog("🤖 Training Camp: " + what + (ok ? "" : " (tap cancelled)"));
+        pill("🤖 " + what, GlowView.LISTEN, 1500);
+    }
+
+    /** Android stopped screen sharing (phone locked, or ended from the status bar): ask for it again right away. */
+    private void captureLost() {
+        uiLog("screen capture stopped");
+        if (!aiOn) return;
+        uiLog("🤖 screen sharing ended (phone locked?) - opening CR Voice: tap \"Share screen\" and the AI carries on");
+        pill("🤖 screen sharing ended - tap Share screen to continue", GlowView.ERR, 5000);
+        try {
+            startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(MainActivity.EXTRA_RECAPTURE, true));
+        } catch (Exception e) { uiLog("open CR Voice and press START to continue"); }
+    }
+
+    boolean captureAlive() { return grab != null && !grab.stopped; }
+
     /** Learn the 4 cards in hand right now under the given names (empty = skip). */
     public String learn(String[] names) {
         Vision.Frame f = frame();
@@ -485,8 +540,11 @@ public final class ControlService extends Service implements VoiceEngine.Listene
         return b.length() == 0 ? "nothing to learn" : b + "deck: " + String.join(", ", vision.deck());
     }
 
-    static void start(Context c, int code, Intent data) {
-        Intent i = new Intent(c, ControlService.class).putExtra(EXTRA_CODE, code).putExtra(EXTRA_DATA, data);
+    static void start(Context c, int code, Intent data) { start(c, code, data, false); }
+
+    static void start(Context c, int code, Intent data, boolean match) {
+        Intent i = new Intent(c, ControlService.class).putExtra(EXTRA_CODE, code).putExtra(EXTRA_DATA, data)
+                .putExtra(EXTRA_MATCH, match);
         c.startForegroundService(i);
     }
 }

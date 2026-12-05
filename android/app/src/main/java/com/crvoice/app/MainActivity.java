@@ -42,6 +42,8 @@ import java.util.Locale;
 /** Setup + control screen, "Clash of Commits" theme: sand + parchment, ink outlines, chunky gold / crimson buttons. */
 public final class MainActivity extends Activity implements ControlService.Ui {
     static final int REQ_CAPTURE = 7, REQ_PERM = 8;
+    static final String EXTRA_RECAPTURE = "recapture";
+    private boolean pendingMatch;          // after screen sharing is allowed: AI starts a Training Camp match
     static final int INK = 0xff2b2119, INK2 = 0xff5a4632, HINT = 0xffb49b78, PARCH = 0xfffff6dc, PARCH2 = 0xfff8e6b8,
             CREAM = 0xfffff3c9, SAND = 0xfffff8df, CRIMSON = 0xffd23b2f, LEAF = 0xff2c6e25, ROYAL = 0xff1d4596, GOLD3 = 0xffa8620c;
     // chunky button colour sets: light, mid, dark
@@ -137,10 +139,11 @@ public final class MainActivity extends Activity implements ControlService.Ui {
         // ---- AI mode ----
         LinearLayout pai = panel(col, "🤖 AI MODE");
         pai.addView(aiSwitch());
-        pai.addView(hint("The AI watches the arena (enemy troops by their red health bars, yours by blue, your hand and "
-                + "elixir), defends the lane they attack, spells swarms, and builds Giant pushes with support behind. "
-                + "It only plays during a battle you started - it never taps menus or starts a match. "
-                + "Training Camp and friendly battles only: bots are not allowed in ranked play."));
+        pai.addView(hint("Switch it on and it plays by itself: it opens Clash Royale, starts a Training Camp match "
+                + "(☰ → Training Camp → OK, only on screens it recognises exactly) and plays it - watching enemy troops "
+                + "by their red health bars, defending the lane they attack, spelling swarms and building Giant pushes. "
+                + "It never touches the ranked Battle button. If the phone locks, Android ends screen sharing: CR Voice "
+                + "pops up, tap \"Share screen\" and it carries on. Training Camp and friendly battles only."));
 
         // ---- options ----
         LinearLayout p4 = panel(col, "OPTIONS");
@@ -229,6 +232,39 @@ public final class MainActivity extends Activity implements ControlService.Ui {
         super.onResume();
         ControlService.ui = this;
         refresh();
+        handleRecapture(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        handleRecapture(i);
+    }
+
+    /** The service asks for screen sharing again (Android stopped it, e.g. the phone was locked). */
+    private void handleRecapture(Intent i) {
+        if (i == null || !i.getBooleanExtra(EXTRA_RECAPTURE, false)) return;
+        i.removeExtra(EXTRA_RECAPTURE);
+        onLog("🤖 screen sharing ended - allow it again and the AI goes back to the game");
+        startAi();
+    }
+
+    /**
+     * AI mode "play now": make sure the controller runs with a live screen capture (asks for sharing only if needed),
+     * open Clash Royale and let the AI start a Training Camp match and play it.
+     */
+    private void startAi() {
+        ControlService cs = ControlService.inst;
+        if (cs != null && cs.captureAlive()) {
+            cs.wantMatch = true;
+            startGame();
+            return;
+        }
+        if (!micOn()) { askPerms(); return; }
+        if (cs != null) startService(new Intent(this, ControlService.class).setAction(ControlService.ACTION_STOP));
+        pendingMatch = true;
+        MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE);
     }
 
     @Override protected void onPause() {
@@ -267,8 +303,11 @@ public final class MainActivity extends Activity implements ControlService.Ui {
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req != REQ_CAPTURE) return;
-        if (res != RESULT_OK || data == null) { onLog("screen capture was not allowed - the app needs it to see your hand"); return; }
-        ControlService.start(this, res, data);
+        if (res != RESULT_OK || data == null) { pendingMatch = false; onLog("screen capture was not allowed - the app needs it to see your hand"); return; }
+        boolean match = pendingMatch || prefs.getBoolean("ai", false);
+        pendingMatch = false;
+        // a stopped service may still be shutting down: start the new one a moment later
+        startBtn.postDelayed(() -> ControlService.start(this, res, data, match), ControlService.inst != null ? 700 : 0);
         startBtn.postDelayed(() -> { refresh(); startGame(); }, 900);
     }
 
@@ -445,7 +484,7 @@ public final class MainActivity extends Activity implements ControlService.Ui {
         s.setTypeface(display);
         s.setOnCheckedChangeListener((v, on) -> {
             if (!on) { ControlService.setAi(this, false); return; }
-            if (prefs.getBoolean("ai_ok", false)) { ControlService.setAi(this, true); return; }
+            if (prefs.getBoolean("ai_ok", false)) { ControlService.setAi(this, true); startAi(); return; }
             new android.app.AlertDialog.Builder(this)
                     .setTitle("Turn on AI mode?")
                     .setMessage("The AI will play your cards by itself during a battle.\n\nUse it in Training Camp or "
@@ -454,6 +493,7 @@ public final class MainActivity extends Activity implements ControlService.Ui {
                     .setPositiveButton("Training Camp only - turn on", (d, w) -> {
                         prefs.edit().putBoolean("ai_ok", true).apply();
                         ControlService.setAi(this, true);
+                        startAi();
                     })
                     .setNegativeButton("Cancel", (d, w) -> v.setChecked(false))
                     .setOnCancelListener(d -> v.setChecked(false))
