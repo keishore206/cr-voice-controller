@@ -16,7 +16,7 @@
   const backend = () => window.CRSim || window.CRDesk || null;
   if (!backend()) return;
   const $ = (s, el = document) => el.querySelector(s);
-  let room = CRRelay.clean(Q.get("room"));
+  let room = CRRelay.clean(Q.get("room")) || CRRelay.clean(window.CR_ROOM);   // CR_ROOM: desktop app (ui/phone_room.js)
   if (!room) { try { room = CRRelay.clean(sessionStorage.getItem("crv-room")); } catch (e) { } }
   if (!room) room = CRRelay.newRoom();
   try { sessionStorage.setItem("crv-room", room); } catch (e) { }

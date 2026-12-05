@@ -204,7 +204,14 @@ def run(ctl):
     api = Api(ctl)
     # file:// URL on purpose: a plain path makes pywebview serve ui/ over its own http server, and the page then
     # cannot reach the shared theme + phone-mic files in web/ (../web/...)
-    page = pathlib.Path(HERE, "ui", "neon.html").as_uri() + "?room=" + phone_room()
+    # The room code goes to the page through ui/phone_room.js (a "?room=" query would make pywebview look for a
+    # file literally named "neon.html?room=..." and show "file moved or deleted").
+    try:
+        with open(os.path.join(HERE, "ui", "phone_room.js"), "w", encoding="ascii") as f:
+            f.write(f'window.CR_ROOM = "{phone_room()}";\n')
+    except OSError:
+        pass                                                    # the page then makes its own room code
+    page = pathlib.Path(HERE, "ui", "neon.html").as_uri()
     win = webview.create_window(TITLE, url=page, js_api=api,
                                 frameless=True, easy_drag=False, x=0, y=0,
                                 background_color="#f6e2ae", min_size=(960, 600))
