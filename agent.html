@@ -4,86 +4,84 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CR Voice Agent Test</title>
+<link rel="stylesheet" href="theme.css">
 <meta name="description" content="Test page for AI agents: send the text a player would say (e.g. 'fireball enemy centre'), get the parsed action, the simulated deploy and tower damage back as JSON. No microphone needed.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Cpath fill=%22%238c5cff%22 d=%22M13 2 4 14h6l-1 8 9-12h-6z%22/%3E%3C/svg%3E">
 <style>
-  :root{--bg:#070a1c;--panel:#10143a;--line:rgba(120,140,255,.3);--text:#e6ebff;--dim:#9aa6d8;--cyan:#3fe3ff;--violet:#8c5cff;--green:#22e6a0;--red:#ff5470}
   *{box-sizing:border-box}
-  html,body{margin:0;background:var(--bg);color:var(--text);font:14.5px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
-  body{background:radial-gradient(80% 50% at 20% 0%,#1c1550 0%,transparent 60%),var(--bg)}
-  a{color:#9fb6ff}
-  .wrap{display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);gap:20px;padding:18px 20px;max-width:1500px;margin:0 auto}
+  html,body{margin:0;color:var(--ink);font:700 14.5px/1.5 var(--body)}
+  body{padding-bottom:220px}
+  a{color:var(--crimson2)}
+  .wrap{display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);gap:22px;padding:18px 20px;max-width:1500px;margin:0 auto}
   @media (max-width:1050px){.wrap{grid-template-columns:minmax(0,1fr)}}
-  header{padding:16px 20px 0;max-width:1500px;margin:0 auto;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:baseline}
-  h1{margin:0;font-size:22px}
-  h1 span{color:var(--violet);text-shadow:0 0 12px var(--violet)}
-  header nav{font-size:13px;color:var(--dim)}
-  section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:16px}
-  h2{margin:0 0 8px;font-size:12px;letter-spacing:.14em;color:var(--dim);font-weight:600;text-transform:uppercase}
+  header{padding:18px 20px 0;max-width:1500px;margin:0 auto;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+  h1{margin:0;font-size:34px}
+  header nav{font-size:13.5px;color:var(--ink2)}
+  section{padding:14px 16px;margin-bottom:18px}
+  h2{margin:0 0 10px}
   code,pre{font-family:Consolas,"Cascadia Mono",monospace;font-size:12.5px}
-  code{background:#0a0d2a;padding:1px 5px;border-radius:5px;color:#cfe0ff}
-  pre{background:#0a0d2a;border:1px solid var(--line);border-radius:10px;padding:10px;overflow:auto;max-height:360px;margin:8px 0 0;white-space:pre-wrap;word-break:break-word}
+  code{background:#f3dfae;border:1.5px solid #c9a663;padding:1px 5px;border-radius:6px;color:var(--ink)}
+  pre{background:#2b2119;color:#ffe9b8;border:3px solid var(--ink);border-radius:12px;padding:10px;overflow:auto;max-height:360px;margin:8px 0 0;
+    white-space:pre-wrap;word-break:break-word;font-weight:600}
   ol,ul{margin:6px 0;padding-left:20px}
   form{display:flex;gap:8px}
-  input#cmd{flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#0a0d2a;color:#fff;font:inherit}
-  button{font:inherit;cursor:pointer;border-radius:10px;padding:9px 14px;border:1px solid var(--violet);background:#3a22b8;color:#fff;font-weight:600}
-  button.ghost{background:transparent;color:#c9d4ff;border-color:var(--line);font-weight:500}
-  .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-  .chip{padding:5px 9px;border-radius:9px;border:1px solid var(--line);background:#0a0d2a;font-size:12.5px;cursor:pointer;color:#dfe5ff}
-  .chip:hover{border-color:var(--cyan)}
-  table{width:100%;border-collapse:collapse;font-size:13px}
-  th,td{text-align:left;padding:5px 6px;border-top:1px solid rgba(120,140,255,.15);vertical-align:top}
-  th{color:var(--dim);font-weight:600;border-top:0}
-  .ok{color:var(--green)}.no{color:var(--red)}
-  #summary{font-weight:600;margin-top:8px}
+  input#cmd{flex:1;min-width:0}
+  .btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+  .chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th,td{text-align:left;padding:6px 6px;border-top:2px dashed rgba(90,70,50,.22);vertical-align:top}
+  th{color:var(--ink2);border-top:0;font:400 13px var(--display);letter-spacing:.06em;text-transform:uppercase}
+  .ok{color:var(--leaf2)}.no{color:var(--crimson2)}
+  #summary{margin-top:8px;font-size:15px}
   .arena{position:sticky;top:12px}
-  .frame{position:relative;width:100%;aspect-ratio:16/9;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#05060f}
+  .frame{position:relative;width:100%;aspect-ratio:16/9;border-radius:14px;overflow:hidden;border:3px solid var(--ink);background:#e9c98a;
+    box-shadow:inset 0 3px 0 rgba(0,0,0,.15)}
   .frame iframe{position:absolute;left:0;top:0;width:1600px;height:900px;border:0;transform-origin:0 0}
-  .note{font-size:12.5px;color:var(--dim)}
-  label.tg{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--dim);margin-top:8px}
+  .note{font-size:13px;color:var(--ink2)}
+  label.tg{display:inline-flex;gap:7px;align-items:flex-start;font-size:13px;color:var(--ink2);margin-top:10px}
+  label.tg input{accent-color:#e8961c;width:17px;height:17px;margin-top:1px}
 </style>
 </head>
-<body data-state="loading">
+<body class="coc-bg" data-state="loading">
 <header>
-  <h1><span>⚡</span> CR Voice · AI agent test page</h1>
+  <h1 class="coc-title"><span class="coc-crown"></span> CR Voice · AI agent test page</h1>
   <nav><a href="./">home</a> · <a href="arena.html">human page (voice + phone QR)</a> · <a href="llms.txt">llms.txt</a> · <a href="https://github.com/keishore206/cr-voice-controller">source</a></nav>
 </header>
 
 <div class="wrap">
 <main>
-  <section>
-    <h2>What this is</h2>
+  <section class="coc-panel">
+    <h2><span class="coc-ribbon">WHAT THIS IS</span></h2>
     <p style="margin:0">A <b>voice-to-action controller</b> for a Clash Royale-style game: a player says a card and a place
       (<i>“fireball the enemy centre tower”</i>) and the card is played there. Humans use a microphone; on this page an
       AI agent sends the <b>same text the speech recognizer would produce</b> and gets the result back as JSON.
       The arena on the right is a simulation of the real phone game (not affiliated with Supercell).</p>
   </section>
 
-  <section>
-    <h2>Try a command</h2>
+  <section class="coc-panel">
+    <h2><span class="coc-ribbon">TRY A COMMAND</span></h2>
     <form id="f" action="agent.html" method="get">
-      <input id="cmd" name="cmd" placeholder="fireball on the enemy center tower" autocomplete="off" aria-label="command">
-      <button id="run" type="submit">Run</button>
+      <input id="cmd" class="coc-input" name="cmd" placeholder="fireball on the enemy center tower" autocomplete="off" aria-label="command">
+      <button id="run" class="coc-btn" type="submit">RUN</button>
     </form>
     <div class="chips" id="examples"></div>
     <label class="tg"><input type="checkbox" id="practice" checked> practice mode: the named card is drawn into the hand and elixir is full, so every test is deterministic</label>
     <div class="btns">
-      <button id="selftest" class="ghost" type="button">Run self-test (21 commands)</button>
-      <button id="playhand" class="ghost" type="button">Play the current hand in the arena</button>
+      <button id="selftest" class="coc-btn small green" type="button">Run self-test (21 commands)</button>
+      <button id="playhand" class="coc-btn small blue" type="button">Play the current hand in the arena</button>
     </div>
     <div class="note" id="hand" style="margin-top:8px">hand: loading arena…</div>
   </section>
 
-  <section>
-    <h2>Result</h2>
+  <section class="coc-panel">
+    <h2><span class="coc-ribbon">RESULT</span></h2>
     <div id="summary" class="note">No command run yet.</div>
     <table id="results"><thead><tr><th>command</th><th>understood as</th><th>arena result</th></tr></thead><tbody></tbody></table>
     <pre id="result" aria-label="last result as JSON">{}</pre>
   </section>
 
-  <section>
-    <h2>How an agent can test it</h2>
+  <section class="coc-panel">
+    <h2><span class="coc-ribbon">HOW AN AGENT CAN TEST IT</span></h2>
     <ol>
       <li><b>Form:</b> type into <code>#cmd</code>, click <code>#run</code>, read <code>#result</code> (JSON) or the <code>#results</code> table.</li>
       <li><b>URL:</b> <code>agent.html?cmd=fireball%20enemy%20centre&amp;cmd=giant%20right%20bridge</code> runs each command on load.
@@ -102,8 +100,8 @@
   "state": { "hand": [...], "elixir": 6, "towers": { "enemy": { "left": 1400, "king": 1890, "right": 1400 } } } }</pre>
   </section>
 
-  <section>
-    <h2>Expected behaviour (examples)</h2>
+  <section class="coc-panel">
+    <h2><span class="coc-ribbon">EXPECTED BEHAVIOUR (EXAMPLES)</span></h2>
     <table id="spec"><thead><tr><th>say / send</th><th>understood as</th></tr></thead><tbody></tbody></table>
     <p class="note" style="margin:8px 0 0">Places: left / right bridge, left / right, middle, behind king, back left / right,
       left / right tower, enemy left / right tower, enemy king. Words like <i>enemy, their, opponent, attack</i> aim at the
@@ -114,8 +112,8 @@
 </main>
 
 <aside class="arena">
-  <section style="padding:10px">
-    <h2 style="margin:2px 4px 8px">Live arena (simulated)</h2>
+  <section class="coc-panel" style="padding:10px">
+    <h2 style="margin:2px 4px 8px"><span class="coc-ribbon">LIVE ARENA (SIMULATED)</span></h2>
     <div class="frame" id="frame"><iframe id="sim" src="arena.html?embed=1" title="simulated arena"></iframe></div>
     <p class="note" style="margin:8px 4px 0">Watch the card land and the enemy tower HP drop. Humans: open the
       <a href="arena.html">human page</a> and scan its QR code to speak from a phone.</p>
@@ -167,7 +165,7 @@
     $("spec").tBodies[0].appendChild(tr);
   }
   for (const c of EXAMPLES) {
-    const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.textContent = c;
+    const b = document.createElement("button"); b.type = "button"; b.className = "coc-chip chip"; b.textContent = c;
     b.onclick = () => { $("cmd").value = c; run(c); };
     $("examples").appendChild(b);
   }

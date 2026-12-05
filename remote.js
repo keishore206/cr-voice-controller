@@ -19,22 +19,23 @@
   const st = document.createElement("style");
   st.textContent = `
     #qrp{position:fixed;right:10px;top:58px;z-index:20;width:184px;padding:10px 10px 9px;border-radius:16px;
-      background:rgba(10,12,34,.92);border:1px solid rgba(120,140,255,.45);box-shadow:0 0 24px rgba(110,90,255,.35);
-      color:#dfe5ff;font:13px/1.35 "Segoe UI",system-ui,sans-serif;text-align:center;backdrop-filter:blur(6px)}
+      background:linear-gradient(180deg,#fffbe9,#f8e6b8);border:3px solid #2b2119;box-shadow:0 5px 0 #2b2119,0 14px 24px rgba(90,60,20,.3);
+      color:#2b2119;font:700 13px/1.35 Nunito,"Segoe UI",system-ui,sans-serif;text-align:center}
     #qrp.hide{display:none}
-    #qrp h4{margin:0 0 8px;font-size:11px;letter-spacing:.12em;color:#9fb0ff;display:flex;justify-content:space-between;align-items:center}
-    #qrp h4 button{background:none;border:0;color:#9fb0ff;cursor:pointer;font-size:14px;padding:0 2px}
-    #qrp .qr{display:block;background:#fff;border-radius:10px;padding:6px;line-height:0}
+    #qrp h4{margin:-2px -2px 8px;padding:5px 8px;border-radius:10px;background:linear-gradient(180deg,#e85a45,#d23b2f 55%,#8e1d16);
+      border:2.5px solid #2b2119;font:400 13px "Lilita One","Arial Black",sans-serif;letter-spacing:.08em;color:#fff;
+      text-shadow:0 2px 0 rgba(0,0,0,.35);display:flex;justify-content:space-between;align-items:center}
+    #qrp h4 button{background:none;border:0;color:#fff;cursor:pointer;font-size:14px;padding:0 2px}
+    #qrp .qr{display:block;background:#fff;border:3px solid #2b2119;border-radius:10px;padding:6px;line-height:0}
     #qrp .qr svg{width:100%;height:auto}
-    #qrp .tip{margin:8px 0 4px;font-size:12px;color:#c9d4ff}
-    #qrp .code{font:700 1.45em/1.2 Consolas,monospace;letter-spacing:.12em;color:#fff;text-shadow:0 0 10px #7c5cff}
-    #qrp .tip{font-size:.92em}
+    #qrp .tip{margin:8px 0 4px;font-size:.92em;color:#5a4632}
+    #qrp .code{font:400 1.55em/1.2 "Lilita One","Arial Black",sans-serif;letter-spacing:.1em;color:#d23b2f}
     #qrp .st{margin-top:6px;font-size:12px;display:flex;gap:6px;justify-content:center;align-items:center}
-    #qrp .st i{width:8px;height:8px;border-radius:50%;background:#ffb347;box-shadow:0 0 8px #ffb347}
-    #qrp.on .st i{background:#22e6a0;box-shadow:0 0 8px #22e6a0}
+    #qrp .st i{width:9px;height:9px;border-radius:50%;background:#e8961c;border:1.5px solid #2b2119}
+    #qrp.on .st i{background:#4aa63f}
     #qrp.flash{animation:qrf .9s ease-out}
-    @keyframes qrf{0%{box-shadow:0 0 0 rgba(34,230,160,0)}30%{box-shadow:0 0 34px rgba(34,230,160,.9)}100%{box-shadow:0 0 24px rgba(110,90,255,.35)}}
-    #qrp a.lnk{display:block;margin-top:4px;font-size:10.5px;color:#8f9cd8;word-break:break-all;text-decoration:none}`;
+    @keyframes qrf{0%{transform:scale(1)}30%{transform:scale(1.05);box-shadow:0 5px 0 #2b2119,0 0 0 8px rgba(74,166,63,.6)}100%{transform:scale(1)}}
+    #qrp a.lnk{display:block;margin-top:4px;font-size:10.5px;color:#8e1d16;word-break:break-all;text-decoration:none}`;
   document.head.appendChild(st);
 
   const p = document.createElement("div");
